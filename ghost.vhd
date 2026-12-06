@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------
 -- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
 -- Engineer:       Daniel Guo (Ghosts)
--- Create Date:    2026-12-04
+-- Create Date:    2026-11-04
 -- Design Name:    pacman
 -- Module Name:    ghost
 -- Project Name:   FPGA Pac-Man 
@@ -233,7 +233,7 @@ begin
         ncol(3) := col;      nrow(3) := row + 1;  -- down
 
         -- Open neighbors.  Out of map counts as a wall: tile_is_wall
-        -- handles that, and col-1 / row-1 at 0 wrap to 63 (outside).
+        -- handles that, and col-1 / row-1 at 0 wrap to 63 (outside). tile_is_wall is in pacman_pkg.vhd
         for i in 0 to 3 loop
             open_d(i) := not tile_is_wall(ncol(i), nrow(i));
         end loop;
@@ -270,7 +270,8 @@ begin
     end process;
 
     ----------------------------------------------------------------------
-    -- Position / direction registers
+    -- Position / direction registers. Changes x and y of the specific ghost's and the dir. Handles respawn, detects scatter, and mvoes it 2 px on 3/4 ticks. 
+    -- it's 3/4 ticks to be slower than pacman. 
     ----------------------------------------------------------------------
     process(clock_i, reset_i)
         variable move_dir: unsigned(1 downto 0);
@@ -307,10 +308,10 @@ begin
                     -- tile behind is open.
                     back := dir xor "01";
                     back_ok := true;
-                    if (aligned = '1') then
-                        case back is
+                    if (aligned = '1') then -- this is to check if you're on a tile center. You can't change directions if you're not on a tile cente.r 
+                        case back is -- check back
                             when "00" =>
-                                back_ok := tile_is_wall(
+                                back_ok := tile_is_wall(  --
                                     x(9 downto 5) + 1, y(9 downto 5)) = '0';
                             when "01" =>
                                 back_ok := tile_is_wall(

@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------
 -- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Person C (Ghosts)
--- Create Date:    2026-12-04
+-- Engineer:       Daniel Guo(Ghosts)
+-- Create Date:    2026-11-04
 -- Design Name:    pacman
 -- Module Name:    lfsr16
 -- Project Name:   FPGA Pac-Man (simple version)
@@ -9,7 +9,7 @@
 -- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
 -- Description:
 --   16-bit Fibonacci linear feedback shift register with XOR feedback
---   (Lecture 9).  Taps 16,15,13,4 from the lecture's maximal-length
+--   from lecture 9.  Taps 16,15,13,4 from the lecture's maximal-length
 --   table, so the sequence visits all 65535 nonzero values before it
 --   repeats.  Tap n is register bit n-1.  The register shifts left by
 --   one and the XOR of the taps enters at bit 0, the same style as
@@ -19,8 +19,7 @@
 -- Revision:
 -- Revision 0.01 - File Created
 -- Additional Comments:
---   SEED must not be zero: with XOR feedback the all-zeros state
---   locks up (Lecture 9: "Don't start with all zeros!").
+--   Lecture 9: "Don't start with all zeros!").
 --------------------------------------------------------------------------
 library IEEE;
 use IEEE.std_logic_1164.all;
