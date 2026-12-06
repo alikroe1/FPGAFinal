@@ -1,10 +1,10 @@
 --------------------------------------------------------------------------
 -- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Person C (Ghosts)
+-- Engineer:       Daniel Guo (Ghosts)
 -- Create Date:    2026-12-04
 -- Design Name:    pacman
 -- Module Name:    ghost
--- Project Name:   FPGA Pac-Man (simple version)
+-- Project Name:   FPGA Pac-Man 
 -- Target Devices: Digilent Cmod A7-35T (xc7a35tcpg236-1)
 -- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
 -- Description:
@@ -69,7 +69,7 @@ entity ghost is
         pac_y_i:   in  std_logic_vector(9 downto 0); -- Pac-Man y
         pac_dir_i: in  std_logic_vector(1 downto 0); -- Pac-Man dir
         scatter_i: in  std_logic;                    -- '1' = scatter
-        blinky_x_i: in std_logic_vector(9 downto 0); -- ghost 0 x
+        blinky_x_i: in std_logic_vector(9 downto 0); -- ghost 0 x ( you need blinky as a seperate input b/c inky )
         blinky_y_i: in std_logic_vector(9 downto 0); -- ghost 0 y
         ghost_x_o: out std_logic_vector(9 downto 0); -- ghost x
         ghost_y_o: out std_logic_vector(9 downto 0)  -- ghost y
@@ -117,8 +117,7 @@ architecture arch of ghost is
     signal new_dir:  unsigned(1 downto 0);  -- decision (combinational)
     signal aligned:  std_logic;             -- x and y on a tile corner
 
-    -- Tile under the center of a sprite at pixel p: (p+16)>>5, as a
-    -- signed 8-bit number (always 0..20, padded first, L4)
+    -- function to get the title under a pixel. wee add 16 to get to center b/ pac is 32 pixels wide, and then we divide by 32 to find which tile.
     function center_tile(p: std_logic_vector(9 downto 0))
         return signed is
         variable sum: unsigned(10 downto 0);
@@ -141,48 +140,48 @@ begin
                          y(4 downto 0) = "00000") else '0';
 
     ----------------------------------------------------------------------
-    -- Target tile, registered every clock
+    -- The target tile process. Target for each ghost is computed every clock 
     ----------------------------------------------------------------------
-    process(clock_i, reset_i)
+    process(clock_i, reset_i) -- async reset
         variable pc, pr:   signed(7 downto 0);  -- Pac-Man tile
         variable ac, ar:   signed(7 downto 0);  -- tile ahead of him
         variable bc, br:   signed(7 downto 0);  -- Blinky's tile
         variable gc, gr:   signed(7 downto 0);  -- own tile
-        variable n:        natural range 0 to 4;
-        variable dc, dr:   signed(8 downto 0);
-        variable d2:       unsigned(13 downto 0);
+        variable n:        natural range 0 to 4; -- how many tiles ahead to look
+        variable dc, dr:   signed(8 downto 0); -- clyde to packman difference, 9 bits for edge case
+        variable d2:       unsigned(13 downto 0); -- clyde's squared difference
     begin
-        if (reset_i = '1') then
+        if (reset_i = '1') then -- reset, clear the targt
             tgt_col <= (others => '0');
             tgt_row <= (others => '0');
-        elsif rising_edge(clock_i) then
+        elsif rising_edge(clock_i) then -- otherwise recompute the target every clock
             pc := center_tile(pac_x_i);
             pr := center_tile(pac_y_i);
 
             -- How far ahead this personality looks
-            if (PERSONALITY = 1) then
+            if (PERSONALITY = 1) then -- Pinky (4 tiles ahead)
                 n := 4;
-            elsif (PERSONALITY = 2) then
+            elsif (PERSONALITY = 2) then -- Inky (2 titles ahead)
                 n := 2;
             else
-                n := 0;
+                n := 0; -- no look ahead for clyde or blinky
             end if;
-            ac := pc;
+            ac := pc; -- copy pacman's position for now
             ar := pr;
-            case pac_dir_i is
+            case pac_dir_i is -- based off which direction pacman is facing, the computation is different
                 when "00"   => ac := pc + n;   -- right
                 when "01"   => ac := pc - n;   -- left
                 when "10"   => ar := pr - n;   -- up
                 when others => ar := pr + n;   -- down
             end case;
 
-            if (scatter_i = '1') then
+            if (scatter_i = '1') then -- scatter mode, everyone goes to corner
                 tgt_col <= CORNER_COL;
                 tgt_row <= CORNER_ROW;
-            elsif (PERSONALITY = 0) or (PERSONALITY = 1) then
-                tgt_col <= ac;
+            elsif (PERSONALITY = 0) or (PERSONALITY = 1) then -- blinky or pinky are just chasing the person, so after the ac/r
+                tgt_col <= ac; --calcuation above it just goes for that. 
                 tgt_row <= ar;
-            elsif (PERSONALITY = 2) then
+            elsif (PERSONALITY = 2) then -- Inky is different because it has to take into blinky for account.
                 -- 2*ahead - Blinky (shift left = times 2)
                 bc := center_tile(blinky_x_i);
                 br := center_tile(blinky_y_i);
@@ -192,7 +191,7 @@ begin
                 -- Clyde: chase only when more than 8 tiles away
                 gc := center_tile(std_logic_vector(x));
                 gr := center_tile(std_logic_vector(y));
-                dc := resize(gc, 9) - resize(pc, 9);
+                dc := resize(gc, 9) - resize(pc, 9); -- clyde's special distance resized to fit. (in case it overflows)
                 dr := resize(gr, 9) - resize(pr, 9);
                 d2 := ('0' & square(dc)) + ('0' & square(dr));
                 if (d2 > 64) then
@@ -207,23 +206,23 @@ begin
     end process;
 
     ----------------------------------------------------------------------
-    -- Direction decision (combinational).  Only meaningful when aligned.
+    -- Direction decision (combinational, cool stuff). given where ghost is, where its facing, and the target, output best direction 
     ----------------------------------------------------------------------
-    process(x, y, dir, tgt_col, tgt_row)
-        variable col:      unsigned(5 downto 0);   -- padded tile column
-        variable row:      unsigned(5 downto 0);   -- padded tile row
+    process(x, y, dir, tgt_col, tgt_row) --reads every input
+        variable col:      unsigned(5 downto 0);   -- ghost padded tile column
+        variable row:      unsigned(5 downto 0);   -- ghost padded tile row
         variable ncol:     tile_arr_t;             -- neighbor tiles
         variable nrow:     tile_arr_t;
-        variable open_d:   std_logic_vector(3 downto 0); -- not a wall
-        variable cand:     std_logic_vector(3 downto 0); -- allowed
+        variable open_d:   std_logic_vector(3 downto 0); -- not a wall (bit i = '1' if neighbor i is open)
+        variable cand:     std_logic_vector(3 downto 0); -- bit i = '1' if neighbor i can be go through
         variable dist:     dist_arr_t;             -- squared distance
-        variable dc, dr:   signed(8 downto 0);
-        variable best:     unsigned(13 downto 0);
-        variable best_d:   unsigned(1 downto 0);
-        variable d:        natural range 0 to 3;
-        variable rev:      natural range 0 to 3;
+        variable dc, dr:   signed(8 downto 0); -- dx, dy to target for each nyeighbor
+        variable best:     unsigned(13 downto 0); -- smallest distance neighbor
+        variable best_d:   unsigned(1 downto 0); -- directoin to that best neigbor
+        variable d:        natural range 0 to 3; -- loop variable
+        variable rev:      natural range 0 to 3; -- reverse of current direction to stop U-turns
     begin
-        -- Own tile (exact, because we only use it when aligned)
+        -- tile ghost is currently starnding on (exact, because we only use it when aligned)
         col := '0' & x(9 downto 5);
         row := '0' & y(9 downto 5);
 
