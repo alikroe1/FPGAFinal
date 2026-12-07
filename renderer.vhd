@@ -154,38 +154,38 @@ architecture arch of renderer is
 
     type sprite_txt_t is array (0 to 31) of string(1 to 32);
     constant GHOST_TXT: sprite_txt_t := (
-        "................................",  --  0
-        "................................",  --  1
-        "............########............",  --  2
-        ".........##############.........",  --  3
-        "........################........",  --  4
-        "......####################......",  --  5
-        ".....######################.....",  --  6
-        ".....######################.....",  --  7
-        "....########################....",  --  8
-        "...#####WWWW########WWWW#####...",  --  9
-        "...####WWWWWW######WWWWWW####...",  -- 10
-        "...####WBBBBW######WBBBBW####...",  -- 11
-        "..#####WBBBBW######WBBBBW#####..",  -- 12
-        "..#####WBBBBW######WBBBBW#####..",  -- 13
-        "..#####WBBBBW######WBBBBW#####..",  -- 14
-        "..#####WWWWWW######WWWWWW#####..",  -- 15
-        "..######WWWW########WWWW######..",  -- 16
-        "..############################..",  -- 17
-        "..############################..",  -- 18
-        "..############################..",  -- 19
-        "..############################..",  -- 20
-        "..############################..",  -- 21
-        "..############################..",  -- 22
-        "..############################..",  -- 23
-        "..############################..",  -- 24
-        "..############################..",  -- 25
-        "..############################..",  -- 26
-        "...#####..#####..#####..#####...",  -- 27
-        "....###....###....###....###....",  -- 28
-        ".....#......#......#......#.....",  -- 29
-        "................................",  -- 30
-        "................................"   -- 31
+        "................................",
+        "................................",
+        "............########............",
+        ".........##############.........",
+        "........################........",
+        "......####################......",
+        ".....######################.....",
+        ".....######################.....",
+        "....########################....",
+        "...#####WWWW########WWWW#####...",
+        "...####WWWWWW######WWWWWW####...",
+        "...####WBBBBW######WBBBBW####...",
+        "..#####WBBBBW######WBBBBW#####..",
+        "..#####WBBBBW######WBBBBW#####..",
+        "..#####WBBBBW######WBBBBW#####..",
+        "..#####WWWWWW######WWWWWW#####..",
+        "..######WWWW########WWWW######..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "..############################..",
+        "...#####..#####..#####..#####...",
+        "....###....###....###....###....",
+        ".....#......#......#......#.....",
+        "................................",
+        "................................"
     );
 
     type sprite_rom_t is array (0 to 31) of unsigned(31 downto 0);
@@ -298,13 +298,13 @@ architecture arch of renderer is
     signal s2_hs:       std_logic;
     signal s2_vs:       std_logic;
     signal s2_hud:      std_logic;
-    signal s2_wall:     unsigned(1 downto 0);  -- 0 none,1 fill,2 line
+    signal s2_wall:     unsigned(1 downto 0);
     signal s2_pellet:   std_logic;
     signal s2_pac_in:   std_logic;
     signal s2_pac_r2:   unsigned(10 downto 0);
-    signal s2_pac_f:    signed(6 downto 0);    -- forward offset
-    signal s2_pac_s:    signed(6 downto 0);    -- |side offset|
-    signal s2_phase:    unsigned(1 downto 0);  -- mouth phase
+    signal s2_pac_f:    signed(6 downto 0);
+    signal s2_pac_s:    signed(6 downto 0);
+    signal s2_phase:    unsigned(1 downto 0);
     signal s2_pac_show: std_logic;
     signal s2_gh_cls:   u2_ghost_t;
     signal s2_txt:      std_logic;
@@ -316,7 +316,6 @@ architecture arch of renderer is
     signal s2_icon_f:   signed(6 downto 0);
     signal s2_icon_s:   signed(6 downto 0);
 
-    -- Stage 3
     signal s3_vid:      std_logic;
     signal s3_hs:       std_logic;
     signal s3_vs:       std_logic;
@@ -330,18 +329,15 @@ architecture arch of renderer is
     signal s3_txt_cls:  unsigned(1 downto 0);
     signal s3_icon:     std_logic;
 
-    -- Stage 4 (outputs)
     signal out_color:   color_t;
     signal out_hs:      std_logic;
     signal out_vs:      std_logic;
 
-    -- Doubled offset from the center of a 32 px box: 2*d-31
     function center_offset(d: unsigned(4 downto 0)) return signed is
     begin
-        return signed('0' & d & '1') - 32;   -- 7 bits, -31..31
+        return signed('0' & d & '1') - 32;
     end center_offset;
 
-    -- Magnitude of a center offset (-31..31 -> 0..31)
     function magnitude(a: signed(6 downto 0)) return signed is
     begin
         if (a < 0) then
@@ -353,9 +349,6 @@ architecture arch of renderer is
 
 begin
 
-    ----------------------------------------------------------------------
-    -- Frame counter: steps once per frame at (0,480)
-    ----------------------------------------------------------------------
     process(clock_i, reset_i)
     begin
         if (reset_i = '1') then
@@ -368,11 +361,6 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stage 1: tile and box lookups
-    -- s1_wall bits: 0 center, 1 left, 2 right, 3 up, 4 down,
-    --               5 up-left, 6 up-right, 7 down-left, 8 down-right
-    ----------------------------------------------------------------------
     process(clock_i, reset_i)
         variable x, y:     unsigned(9 downto 0);
         variable col, row: unsigned(4 downto 0);
@@ -419,8 +407,6 @@ begin
                 s1_hud <= '0';
             end if;
 
-            -- walls of this tile and its 8 neighbors (col-1 / row-1
-            -- wrap to 31, which tile_is_wall treats as a wall)
             s1_wall(0) <= tile_is_wall(col,   row);
             s1_wall(1) <= tile_is_wall(col-1, row);
             s1_wall(2) <= tile_is_wall(col+1, row);
@@ -431,7 +417,6 @@ begin
             s1_wall(7) <= tile_is_wall(col-1, row+1);
             s1_wall(8) <= tile_is_wall(col+1, row+1);
 
-            -- pellet bit index (only inside the map)
             if (row < MAP_ROWS) and (col < MAP_COLS) then
                 s1_pel_ok  <= '1';
                 s1_pel_idx <= to_unsigned(tile_index(col, row), 9);
@@ -440,9 +425,6 @@ begin
                 s1_pel_idx <= (others => '0');
             end if;
 
-            -- Pac-Man box: 0 <= x-pac_x < 32 and 0 <= y-pac_y < 32.
-            -- With 11-bit unsigned subtraction a negative difference
-            -- wraps to a large number, so the test is "upper bits zero".
             dx := ('0' & x) - ('0' & unsigned(pac_x_i));
             dy := ('0' & y) - ('0' & unsigned(pac_y_i));
             s1_pac_lx <= dx(4 downto 0);
@@ -453,7 +435,6 @@ begin
                 s1_pac_in <= '0';
             end if;
 
-            -- Ghost boxes, same test
             for k in 0 to NUM_GHOSTS-1 loop
                 dx := ('0' & x)
                     - ('0' & unsigned(ghost_x_i(10*k+9 downto 10*k)));
@@ -468,7 +449,6 @@ begin
                 end if;
             end loop;
 
-            -- HUD text band: y = 8..23, glyphs scaled 2x (16x16 cells)
             hy   := y - 8;
             cell := x(9 downto 4);
             if (y >= 8) and (y < 24) then
@@ -480,14 +460,13 @@ begin
             s1_grow <= hy(3 downto 1);
             s1_gcol <= x(3 downto 1);
             if (cell <= 10) then
-                s1_txt_cls <= "00";               -- score: white
+                s1_txt_cls <= "00";
             elsif (state_i = ST_GAMEOVER) then
-                s1_txt_cls <= "10";               -- red
+                s1_txt_cls <= "10";
             else
-                s1_txt_cls <= "01";               -- yellow
+                s1_txt_cls <= "01";
             end if;
 
-            -- Life icons: tiles 17..19 of row 0, right aligned
             if (row = 0) and (col >= 17) and (col <= 19) and
                (19 - to_integer(col) < to_integer(unsigned(lives_i))) then
                 s1_icon <= '1';
@@ -497,9 +476,6 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stage 2: ROM lookups and squares
-    ----------------------------------------------------------------------
     process(clock_i, reset_i)
         variable lx, ly: unsigned(4 downto 0);
         variable edge:   boolean;
@@ -537,9 +513,6 @@ begin
             lx := s1_lx;
             ly := s1_ly;
 
-            -- Wall: dark fill, 3 px bright line on every side that
-            -- faces open floor, plus a 3x3 corner where both straight
-            -- neighbors are walls but the diagonal one is open.
             if (s1_wall(0) = '1') then
                 edge := (s1_wall(1) = '0' and lx < 3) or
                         (s1_wall(2) = '0' and lx > 28) or
@@ -558,7 +531,6 @@ begin
                 s2_wall <= "00";
             end if;
 
-            -- Pellet: 6x6 square in the middle of the tile (13..18)
             if (s1_pel_ok = '1') and (lx >= 13) and (lx <= 18) and
                (ly >= 13) and (ly <= 18) and
                (pellets_i(to_integer(s1_pel_idx)) = '1') then
@@ -567,8 +539,6 @@ begin
                 s2_pellet <= '0';
             end if;
 
-            -- Pac-Man: squared distance from the box center, and the
-            -- offsets turned so that "forward" is the facing direction
             u  := center_offset(s1_pac_lx);
             v  := center_offset(s1_pac_ly);
             r2 := u*u + v*v;
@@ -584,7 +554,7 @@ begin
                 when DIR_UP =>
                     s2_pac_f <= -v;
                     s2_pac_s <= magnitude(u);
-                when others =>                      -- DIR_DOWN
+                when others =>
                     s2_pac_f <= v;
                     s2_pac_s <= magnitude(u);
             end case;
@@ -596,7 +566,6 @@ begin
                 s2_pac_show <= '1';
             end if;
 
-            -- Ghost bitmaps
             for k in 0 to NUM_GHOSTS-1 loop
                 cls := GHOST_HI(to_integer(s1_gh_ly(k)))
                                (to_integer(s1_gh_lx(k)))
@@ -609,13 +578,11 @@ begin
                 end if;
             end loop;
 
-            -- Font ROM row for the current character
             s2_txt     <= s1_txt;
             s2_font    <= FONT_ROM(to_integer(s1_char & s1_grow));
             s2_gcol    <= s1_gcol;
             s2_txt_cls <= s1_txt_cls;
 
-            -- Life icon: small circle in the tile, mouth facing left
             u  := center_offset(lx);
             v  := center_offset(ly);
             r2 := u*u + v*v;
@@ -626,9 +593,6 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stage 3: compares and ghost priority
-    ----------------------------------------------------------------------
     process(clock_i, reset_i)
         variable mouth: boolean;
         variable cls:   unsigned(1 downto 0);
@@ -655,9 +619,6 @@ begin
             s3_wall   <= s2_wall;
             s3_pellet <= s2_pellet;
 
-            -- Pac-Man: inside circle and not inside the mouth wedge.
-            -- Wide mouth: |side| <= forward (90 degree wedge).
-            -- Half mouth: 2*|side| <= forward (about 53 degrees).
             case s2_phase is
                 when "00" =>
                     mouth := (s2_pac_f > 0) and (s2_pac_s <= s2_pac_f);
@@ -665,7 +626,7 @@ begin
                     mouth := (s2_pac_f > 0) and
                              (s2_pac_s + s2_pac_s <= s2_pac_f);
                 when others =>
-                    mouth := false;                  -- closed
+                    mouth := false;
             end case;
             if (s2_pac_in = '1') and (s2_pac_show = '1') and
                (s2_pac_r2 <= R2_PAC) and (not mouth) then
@@ -674,7 +635,6 @@ begin
                 s3_pac <= '0';
             end if;
 
-            -- Ghosts: lowest number in front
             cls := "00";
             id  := "00";
             for k in NUM_GHOSTS-1 downto 0 loop
@@ -686,7 +646,6 @@ begin
             s3_gh_cls <= cls;
             s3_gh_id  <= id;
 
-            -- Text: pick the glyph bit (bit 7 = leftmost column)
             if (s2_txt = '1') and
                (s2_font(7 - to_integer(s2_gcol)) = '1') then
                 s3_txt <= '1';
@@ -695,7 +654,6 @@ begin
             end if;
             s3_txt_cls <= s2_txt_cls;
 
-            -- Life icon (wide open mouth)
             if (s2_icon = '1') and (s2_icon_r2 <= R2_ICON) and
                not ((s2_icon_f > 0) and (s2_icon_s <= s2_icon_f)) then
                 s3_icon <= '1';
@@ -705,9 +663,6 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stage 4: priority color mux, blanking, output registers
-    ----------------------------------------------------------------------
     process(clock_i, reset_i)
     begin
         if (reset_i = '1') then
@@ -718,7 +673,7 @@ begin
             out_hs <= s3_hs;
             out_vs <= s3_vs;
             if (s3_vid = '0') then
-                out_color <= C_BLACK;              -- blanking
+                out_color <= C_BLACK;
             elsif (s3_hud = '1') then
                 if (s3_txt = '1') then
                     case s3_txt_cls is
@@ -752,7 +707,6 @@ begin
         end if;
     end process;
 
-    -- Output ports
     red_o   <= std_logic_vector(out_color(11 downto 8));
     green_o <= std_logic_vector(out_color(7 downto 4));
     blue_o  <= std_logic_vector(out_color(3 downto 0));
