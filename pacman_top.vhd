@@ -1,39 +1,3 @@
---------------------------------------------------------------------------
--- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Person D (game logic and integration)
--- Create Date:    2026-12-04
--- Design Name:    pacman
--- Module Name:    pacman_top
--- Project Name:   FPGA Pac-Man (simple version)
--- Target Devices: Digilent Cmod A7-35T (xc7a35tcpg236-1)
--- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
--- Description:
---   Structural top of the whole game.  Everything runs on the 25.2 MHz
---   pixel clock.  This is the level that is simulated (pacman_sim);
---   pacman_imp adds the MMCM, the reset synchronizer and the pins.
---
---   Instances:
---     u_dirbtn   btn_debounce (4 direction buttons, active low)
---     u_startbtn btn_debounce (start button, active high)
---     u_vga      vga_sync     (beam position, syncs, frame_tick)
---     u_pac      pacman_ctrl  (Pac-Man movement)
---     g_ghost(k) ghost        (4 ghosts, for-generate)
---     u_game     game_state   (pellets, score, lives, FSM)
---     u_render   renderer     (colour of each pixel)
---
---   dir_btn_i bit order: 3 = up, 2 = down, 1 = left, 0 = right.
---   led_o(0) = '1' while PLAYING.
---   led_o(1) = '1' in GAMEOVER or WIN.
--- Dependencies:   pacman_pkg, btn_debounce, vga_sync, renderer,
---                 pacman_ctrl, ghost, game_state
--- Revision:
--- Revision 0.02 - ghosts use PERSONALITY (team ghost spec)
--- Revision 0.01 - File Created
--- Additional Comments:
---   frame_tick (one clock at the start of vertical blanking) is the
---   tick for pacman_ctrl, the ghosts and game_state.  The movement
---   modules move on the tick; game_state checks one clock later.
---------------------------------------------------------------------------
 library IEEE;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
@@ -44,11 +8,11 @@ entity pacman_top is
         DEBOUNCE_PRESCALE: natural := 25200
     );
     port(
-        clock_i:   in  std_logic;  -- 25.2 MHz pixel clock
-        reset_i:   in  std_logic;  -- synchronized, active high
-        dir_btn_i: in  std_logic_vector(3 downto 0); -- U,D,L,R raw
-                                                     -- active low
-        start_i:   in  std_logic;  -- raw, active high (BTN1)
+        clock_i:   in  std_logic;  
+        reset_i:   in  std_logic; 
+        dir_btn_i: in  std_logic_vector(3 downto 0); 
+                                                     
+        start_i:   in  std_logic; 
         red_o:     out std_logic_vector(3 downto 0);
         green_o:   out std_logic_vector(3 downto 0);
         blue_o:    out std_logic_vector(3 downto 0);
@@ -60,16 +24,13 @@ end pacman_top;
 
 architecture arch of pacman_top is
 
-    -- Ghost personalities: 0 Blinky (red), 1 Pinky (pink),
-    -- 2 Inky (cyan), 3 Clyde (orange).  See ghost.vhd.
+    --ghosts : 0 red, 1 pink, 2 cyan, 3 orange
     constant GHOST_PERSONALITY: nat_array_t := (0, 1, 2, 3);
 
-    -- Buttons
-    signal dir_pressed: std_logic_vector(3 downto 0); -- '1' = pressed
+    signal dir_pressed: std_logic_vector(3 downto 0); 
     signal start_raw:   std_logic_vector(0 downto 0);
     signal start_pulse: std_logic_vector(0 downto 0);
 
-    -- Beam
     signal vga_hsync:   std_logic;
     signal vga_vsync:   std_logic;
     signal video_on:    std_logic;
@@ -77,27 +38,21 @@ architecture arch of pacman_top is
     signal pixel_y:     std_logic_vector(9 downto 0);
     signal frame_tick:  std_logic;
 
-    -- Objects
     signal pac_x:       std_logic_vector(9 downto 0);
     signal pac_y:       std_logic_vector(9 downto 0);
     signal pac_dir:     std_logic_vector(1 downto 0);
     signal ghost_x:     std_logic_vector(10*NUM_GHOSTS-1 downto 0);
     signal ghost_y:     std_logic_vector(10*NUM_GHOSTS-1 downto 0);
 
-    -- Game state
     signal pellets:     std_logic_vector(NUM_TILES-1 downto 0);
     signal score:       std_logic_vector(15 downto 0);
     signal lives:       std_logic_vector(1 downto 0);
     signal state:       std_logic_vector(2 downto 0);
     signal enable:      std_logic;
     signal respawn:     std_logic;
-    signal scatter:     std_logic;  -- ghost mode from game_state
+    signal scatter:     std_logic;  
 
 begin
-
-    ----------------------------------------------------------------------
-    -- Buttons
-    ----------------------------------------------------------------------
     u_dirbtn: btn_debounce
         generic map(
             NBTN     => 4,
@@ -109,11 +64,9 @@ begin
             reset_i   => reset_i,
             buttons_i => dir_btn_i,
             pressed_o => dir_pressed,
-            rising_o  => open           -- not used
+            rising_o  => open          
         );
-
     start_raw(0) <= start_i;
-
     u_startbtn: btn_debounce
         generic map(
             NBTN     => 1,
@@ -124,13 +77,10 @@ begin
             clock_i   => clock_i,
             reset_i   => reset_i,
             buttons_i => start_raw,
-            pressed_o => open,          -- not used
+            pressed_o => open,     
             rising_o  => start_pulse
         );
 
-    ----------------------------------------------------------------------
-    -- VGA timing
-    ----------------------------------------------------------------------
     u_vga: vga_sync
         port map(
             clock_i      => clock_i,
@@ -143,9 +93,6 @@ begin
             frame_tick_o => frame_tick
         );
 
-    ----------------------------------------------------------------------
-    -- Pac-Man
-    ----------------------------------------------------------------------
     u_pac: pacman_ctrl
         generic map(
             STEP => 2
@@ -165,9 +112,7 @@ begin
             pac_dir_o => pac_dir
         );
 
-    ----------------------------------------------------------------------
-    -- Ghosts (L3 generate + generics).  Ghost k uses bits 10k+9..10k.
-    ----------------------------------------------------------------------
+ 
     g_ghost: for k in 0 to NUM_GHOSTS-1 generate
         u_ghost: ghost
             generic map(
@@ -192,9 +137,6 @@ begin
             );
     end generate;
 
-    ----------------------------------------------------------------------
-    -- Game rules
-    ----------------------------------------------------------------------
     u_game: game_state
         port map(
             clock_i   => clock_i,
@@ -214,9 +156,7 @@ begin
             scatter_o => scatter
         );
 
-    ----------------------------------------------------------------------
-    -- Video output
-    ----------------------------------------------------------------------
+
     u_render: renderer
         port map(
             clock_i    => clock_i,
@@ -242,9 +182,7 @@ begin
             vsync_o    => vsync_o
         );
 
-    ----------------------------------------------------------------------
-    -- Status LEDs
-    ----------------------------------------------------------------------
+
     led_o(0) <= '1' when (state = ST_PLAYING) else '0';
     led_o(1) <= '1' when (state = ST_GAMEOVER) or (state = ST_WIN)
                 else '0';
