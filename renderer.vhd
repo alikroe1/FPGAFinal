@@ -1,38 +1,3 @@
---------------------------------------------------------------------------
--- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Person A (Video)
--- Create Date:    2026-12-04
--- Design Name:    pacman
--- Module Name:    renderer
--- Project Name:   FPGA Pac-Man (simple version)
--- Target Devices: Digilent Cmod A7-35T (xc7a35tcpg236-1)
--- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
--- Description:
---   "Race the beam" renderer (Lecture 7): no frame buffer.  For every
---   pixel it checks which objects the beam is on and picks a 4-bit
---   per channel color.  The work is split into a 4-stage pipeline
---   (Lecture 9); hsync, vsync and video_on travel down the same
---   pipeline so red/green/blue/hsync/vsync leave aligned.
---     S1: tile lookups (walls + 8 neighbors, pellet index), sprite
---         box offsets, HUD character code, icon slot.
---     S2: pellet bit, ghost bitmap ROM, font ROM, squares for the
---         Pac-Man circles (dx*dx+dy*dy, Lecture 5 multiplication).
---     S3: circle/mouth compares, font bit, ghost priority.
---     S4: priority color mux, blanking, output registers.
---   Latency: outputs belong to the pixel that was on pixel_x_i /
---   pixel_y_i 4 clocks earlier (hsync_o/vsync_o are delayed by 4 too).
---   Drawing priority (front to back):
---     HUD text / life icons (row 0 only), ghost 0..3 (0 in front),
---     Pac-Man, pellets, walls, black background.
--- Dependencies:   pacman_pkg
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
---   Pac-Man mouth animation: phase = bits 4..3 of (pac_x xor pac_y):
---   "00" wide open, "01" half open, "10" closed, "11" half open.  It
---   changes every 8 pixels of movement and freezes when he stops.
---   DYING: Pac-Man blinks (frame counter bit 3, about 4 Hz).
---------------------------------------------------------------------------
 library IEEE;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
@@ -42,23 +7,20 @@ entity renderer is
     port(
         clock_i:    in  std_logic;
         reset_i:    in  std_logic;
-        -- beam position from vga_sync (same clock cycle)
         pixel_x_i:  in  std_logic_vector(9 downto 0);
         pixel_y_i:  in  std_logic_vector(9 downto 0);
         video_on_i: in  std_logic;
         hsync_i:    in  std_logic;
         vsync_i:    in  std_logic;
-        -- game objects
         pellets_i:  in  std_logic_vector(NUM_TILES-1 downto 0);
         pac_x_i:    in  std_logic_vector(9 downto 0);
         pac_y_i:    in  std_logic_vector(9 downto 0);
         pac_dir_i:  in  std_logic_vector(1 downto 0);
         ghost_x_i:  in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
         ghost_y_i:  in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
-        score_i:    in  std_logic_vector(15 downto 0); -- 4 BCD
+        score_i:    in  std_logic_vector(15 downto 0);
         lives_i:    in  std_logic_vector(1 downto 0);
         state_i:    in  std_logic_vector(2 downto 0);
-        -- to the VGA connector (all aligned, registered)
         red_o:      out std_logic_vector(3 downto 0);
         green_o:    out std_logic_vector(3 downto 0);
         blue_o:     out std_logic_vector(3 downto 0);
@@ -69,42 +31,27 @@ end renderer;
 
 architecture arch of renderer is
 
-    ----------------------------------------------------------------------
-    -- Colors: 12 bits = red & green & blue, 4 bits each
-    ----------------------------------------------------------------------
     subtype color_t is unsigned(11 downto 0);
     constant C_BLACK:     color_t := x"000";
-    constant C_WALL_LINE: color_t := x"33F";  -- bright blue outline
-    constant C_WALL_FILL: color_t := x"003";  -- dark blue fill
-    constant C_PELLET:    color_t := x"FCA";  -- light peach
-    constant C_PAC:       color_t := x"FF0";  -- yellow
-    constant C_EYE:       color_t := x"FFF";  -- white
-    constant C_PUPIL:     color_t := x"22C";  -- blue
-    constant C_TEXT:      color_t := x"FFF";  -- white
+    constant C_WALL_LINE: color_t := x"33F";
+    constant C_WALL_FILL: color_t := x"003";
+    constant C_PELLET:    color_t := x"FCA";
+    constant C_PAC:       color_t := x"FF0";
+    constant C_EYE:       color_t := x"FFF";
+    constant C_PUPIL:     color_t := x"22C";
+    constant C_TEXT:      color_t := x"FFF";
     constant C_TEXT_RED:  color_t := x"F00";
     type ghost_color_t is array (0 to NUM_GHOSTS-1) of color_t;
     constant GHOST_COLOR: ghost_color_t := (
-        x"F00",   -- 0 red
-        x"FBD",   -- 1 pink
-        x"0FF",   -- 2 cyan
-        x"FB4"    -- 3 orange
+        x"F00",
+        x"FBD",
+        x"0FF",
+        x"FB4"
     );
 
-    ----------------------------------------------------------------------
-    -- Sizes for the circle tests.  The offset from the box center is
-    -- kept doubled so it is a whole number: u = 2*dx-31 (odd, -31..31).
-    -- A pixel is inside a circle of radius r when u*u+v*v <= (2r)^2.
-    ----------------------------------------------------------------------
-    constant R2_PAC:  natural := 729;  -- radius 13.5 -> 27*27
-    constant R2_ICON: natural := 441;  -- radius 10.5 -> 21*21
+    constant R2_PAC:  natural := 729;
+    constant R2_ICON: natural := 441;
 
-    ----------------------------------------------------------------------
-    -- Font ROM (Lecture 5/6 style user-defined array type).
-    -- 26 glyphs, 8 rows of 8 bits each, bit 7 = leftmost pixel.
-    -- Glyphs are 5x7 in columns 1..5 and rows 0..6.  Address =
-    -- code*8 + row.  Codes 0..9 are the digits, so a BCD digit is its
-    -- own code.  Code 31 (and every unused code) is blank.
-    ----------------------------------------------------------------------
     constant CH_A:     natural := 10;
     constant CH_C:     natural := 11;
     constant CH_D:     natural := 12;
@@ -125,92 +72,86 @@ architecture arch of renderer is
 
     type font_rom_t is array (0 to 255) of unsigned(7 downto 0);
     constant FONT_ROM: font_rom_t := (
-        --  0: '0'
         "00111000", "01000100", "01001100", "01010100",
         "01100100", "01000100", "00111000", "00000000",
-        --  1: '1'
+        
         "00010000", "00110000", "00010000", "00010000",
         "00010000", "00010000", "00111000", "00000000",
-        --  2: '2'
+        
         "00111000", "01000100", "00000100", "00001000",
         "00010000", "00100000", "01111100", "00000000",
-        --  3: '3'
+       
         "01111100", "00001000", "00010000", "00001000",
         "00000100", "01000100", "00111000", "00000000",
-        --  4: '4'
+        
         "00001000", "00011000", "00101000", "01001000",
         "01111100", "00001000", "00001000", "00000000",
-        --  5: '5'
+        
         "01111100", "01000000", "01111000", "00000100",
         "00000100", "01000100", "00111000", "00000000",
-        --  6: '6'
+        
         "00011000", "00100000", "01000000", "01111000",
         "01000100", "01000100", "00111000", "00000000",
-        --  7: '7'
+        
         "01111100", "00000100", "00001000", "00010000",
         "00100000", "00100000", "00100000", "00000000",
-        --  8: '8'
+        
         "00111000", "01000100", "01000100", "00111000",
         "01000100", "01000100", "00111000", "00000000",
-        --  9: '9'
+        
         "00111000", "01000100", "01000100", "00111100",
         "00000100", "00001000", "00110000", "00000000",
-        -- 10: 'A'
+       
         "00111000", "01000100", "01000100", "01111100",
         "01000100", "01000100", "01000100", "00000000",
-        -- 11: 'C'
+        
         "00111000", "01000100", "01000000", "01000000",
         "01000000", "01000100", "00111000", "00000000",
-        -- 12: 'D'
+        
         "01110000", "01001000", "01000100", "01000100",
         "01000100", "01001000", "01110000", "00000000",
-        -- 13: 'E'
+        
         "01111100", "01000000", "01000000", "01111000",
         "01000000", "01000000", "01111100", "00000000",
-        -- 14: 'G'
+        
         "00111000", "01000100", "01000000", "01011100",
         "01000100", "01000100", "00111100", "00000000",
-        -- 15: 'I'
+        
         "00111000", "00010000", "00010000", "00010000",
         "00010000", "00010000", "00111000", "00000000",
-        -- 16: 'M'
+        
         "01000100", "01101100", "01010100", "01010100",
         "01000100", "01000100", "01000100", "00000000",
-        -- 17: 'N'
+        
         "01000100", "01000100", "01100100", "01010100",
         "01001100", "01000100", "01000100", "00000000",
-        -- 18: 'O'
+        
         "00111000", "01000100", "01000100", "01000100",
         "01000100", "01000100", "00111000", "00000000",
-        -- 19: 'R'
+        
         "01111000", "01000100", "01000100", "01111000",
         "01010000", "01001000", "01000100", "00000000",
-        -- 20: 'S'
+        
         "00111100", "01000000", "01000000", "00111000",
         "00000100", "00000100", "01111000", "00000000",
-        -- 21: 'U'
+        
         "01000100", "01000100", "01000100", "01000100",
         "01000100", "01000100", "00111000", "00000000",
-        -- 22: 'V'
+        
         "01000100", "01000100", "01000100", "01000100",
         "01000100", "00101000", "00010000", "00000000",
-        -- 23: 'W'
+        
         "01000100", "01000100", "01000100", "01010100",
         "01010100", "01010100", "00101000", "00000000",
-        -- 24: 'Y'
+        
         "01000100", "01000100", "00101000", "00010000",
         "00010000", "00010000", "00010000", "00000000",
-        -- 25: '!'
+        
         "00010000", "00010000", "00010000", "00010000",
         "00010000", "00000000", "00010000", "00000000",
         others => (others => '0')
     );
 
-    ----------------------------------------------------------------------
-    -- Ghost bitmap, 32x32, written as text and turned into two bit ROMs
-    -- at elaboration time (same idea as the maze in pacman_pkg).
-    --   '.' transparent, '#' body, 'W' eye white, 'B' pupil
-    ----------------------------------------------------------------------
     type sprite_txt_t is array (0 to 31) of string(1 to 32);
     constant GHOST_TXT: sprite_txt_t := (
         "................................",  --  0
@@ -247,7 +188,6 @@ architecture arch of renderer is
         "................................"   -- 31
     );
 
-    -- ROM(row)(col) = '1' when the character at (row,col) is in chars
     type sprite_rom_t is array (0 to 31) of unsigned(31 downto 0);
     function build_sprite(txt: sprite_txt_t; chars: string)
         return sprite_rom_t is
@@ -265,14 +205,9 @@ architecture arch of renderer is
         return ret;
     end build_sprite;
 
-    -- 2-bit pixel class = HI & LO:
-    --   "00" none, "01" body, "10" eye white, "11" pupil
     constant GHOST_LO: sprite_rom_t := build_sprite(GHOST_TXT, "#B");
     constant GHOST_HI: sprite_rom_t := build_sprite(GHOST_TXT, "WB");
 
-    ----------------------------------------------------------------------
-    -- HUD text: character code for text cell 0..39 (16 px wide each)
-    ----------------------------------------------------------------------
     function hud_char(cell:  unsigned(5 downto 0);
                       state: std_logic_vector(2 downto 0);
                       score: std_logic_vector(15 downto 0))
@@ -282,7 +217,6 @@ architecture arch of renderer is
     begin
         c   := to_integer(cell);
         ret := CH_BLANK;
-        -- left: "SCORE dddd" in cells 1..10
         case c is
             when 1  => ret := CH_S;
             when 2  => ret := CH_C;
@@ -295,9 +229,8 @@ architecture arch of renderer is
             when 10 => ret := to_integer(unsigned(score(3 downto 0)));
             when others => null;
         end case;
-        -- center: message for the current game state
         if (state = ST_READY) then
-            case c is                      -- "READY!" in cells 17..22
+            case c is
                 when 17 => ret := CH_R;
                 when 18 => ret := CH_E;
                 when 19 => ret := CH_A;
@@ -307,7 +240,7 @@ architecture arch of renderer is
                 when others => null;
             end case;
         elsif (state = ST_GAMEOVER) then
-            case c is                      -- "GAME OVER" in cells 15..23
+            case c is
                 when 15 => ret := CH_G;
                 when 16 => ret := CH_A;
                 when 17 => ret := CH_M;
@@ -319,7 +252,7 @@ architecture arch of renderer is
                 when others => null;
             end case;
         elsif (state = ST_WIN) then
-            case c is                      -- "YOU WIN!" in cells 16..23
+            case c is
                 when 16 => ret := CH_Y;
                 when 17 => ret := CH_O;
                 when 18 => ret := CH_U;
@@ -333,23 +266,18 @@ architecture arch of renderer is
         return ret;
     end hud_char;
 
-    ----------------------------------------------------------------------
-    -- Pipeline registers
-    ----------------------------------------------------------------------
     type u5_ghost_t  is array (0 to NUM_GHOSTS-1) of unsigned(4 downto 0);
     type u2_ghost_t  is array (0 to NUM_GHOSTS-1) of unsigned(1 downto 0);
 
-    -- frame counter (for the DYING blink), counts at (0,480)
     signal frame_cnt:   unsigned(3 downto 0);
 
-    -- Stage 1
     signal s1_vid:      std_logic;
     signal s1_hs:       std_logic;
     signal s1_vs:       std_logic;
-    signal s1_hud:      std_logic;   -- beam in map row 0
-    signal s1_lx:       unsigned(4 downto 0);  -- position inside tile
+    signal s1_hud:      std_logic;
+    signal s1_lx:       unsigned(4 downto 0);
     signal s1_ly:       unsigned(4 downto 0);
-    signal s1_wall:     unsigned(8 downto 0);  -- see wall bit order
+    signal s1_wall:     unsigned(8 downto 0);
     signal s1_pel_ok:   std_logic;
     signal s1_pel_idx:  unsigned(8 downto 0);
     signal s1_pac_in:   std_logic;
@@ -358,14 +286,14 @@ architecture arch of renderer is
     signal s1_gh_in:    unsigned(NUM_GHOSTS-1 downto 0);
     signal s1_gh_lx:    u5_ghost_t;
     signal s1_gh_ly:    u5_ghost_t;
-    signal s1_txt:      std_logic;   -- beam in the text band
+    signal s1_txt:      std_logic;
     signal s1_char:     unsigned(4 downto 0);
-    signal s1_grow:     unsigned(2 downto 0);  -- glyph row
-    signal s1_gcol:     unsigned(2 downto 0);  -- glyph column
-    signal s1_txt_cls:  unsigned(1 downto 0);  -- 0 white,1 yellow,2 red
-    signal s1_icon:     std_logic;   -- beam in a life-icon tile
+    signal s1_grow:     unsigned(2 downto 0);
+    signal s1_gcol:     unsigned(2 downto 0);
+    signal s1_txt_cls:  unsigned(1 downto 0);
+    signal s1_icon:     std_logic;
 
-    -- Stage 2
+
     signal s2_vid:      std_logic;
     signal s2_hs:       std_logic;
     signal s2_vs:       std_logic;
