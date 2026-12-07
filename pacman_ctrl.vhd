@@ -1,38 +1,4 @@
---------------------------------------------------------------------------
--- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Pac-Man team, Person B (Player)
--- Create Date:    2026-12-04
--- Design Name:    pacman
--- Module Name:    pacman_ctrl
--- Project Name:   FPGA Pac-Man (simple version)
--- Target Devices: Digilent Cmod A7-35T (xc7a35tcpg236-1)
--- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
--- Description:
---   Pac-Man position and direction.  Two-segment style (L4): the
---   combinational processes compute the next values, one clocked
---   process (asynchronous reset, L2/L3) stores them.
---   * Requested direction: the last pressed direction button stays
---     latched (priority up > down > left > right), like the arcade
---     "pre-turn".
---   * Movement only on clocks with tick_i='1', enable_i='1' and
---     respawn_i='0' (tick_i is a clock enable, L3/L7).
---   * Aligned on a tile (x(4..0)=0 and y(4..0)=0):
---       - requested neighbour tile open -> turn and move STEP that way
---       - else neighbour ahead open    -> move STEP in current dir
---       - else stand still
---   * Not aligned: reverse at once if the request is the exact
---     reverse, otherwise keep going (never a 90 degree turn).
---   * respawn_i='1' (synchronous) or reset_i='1' (asynchronous) put
---     Pac-Man on the 'P' tile facing left.
--- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, work.pacman_pkg
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
---   STEP must divide 32 so that alignment is always reached exactly.
---   Neighbour tiles are computed on 6 bits (pad before compare, L4):
---   col-1 at col 0 gives 63 and col+1 at col 31 gives 32, both outside
---   the map, which tile_is_wall reports as wall.
---------------------------------------------------------------------------
+
 library IEEE;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
@@ -65,7 +31,7 @@ architecture arch of pacman_ctrl is
                       := to_unsigned(PAC_START_ROW*TILE_SIZE, 10);
     constant STEP_U:  unsigned(9 downto 0) := to_unsigned(STEP, 10);
 
-    -- Registers and their next values (two-segment style, L4)
+    -- register signals
     signal x:        unsigned(9 downto 0) := START_X;
     signal y:        unsigned(9 downto 0) := START_Y;
     signal dir:      std_logic_vector(1 downto 0) := DIR_LEFT;
@@ -75,40 +41,40 @@ architecture arch of pacman_ctrl is
     signal dir_next: std_logic_vector(1 downto 0);
     signal req_next: std_logic_vector(1 downto 0);
 
-    -- Current tile, padded to 6 bits so +1 / -1 cannot wrap into the map
+    -- current tile
     signal col:      unsigned(5 downto 0);
     signal row:      unsigned(5 downto 0);
     signal aligned:  std_logic;
 
-    -- Wall flags of the four neighbour tiles, then the two we need
+    -- wall flags
     signal wall_r:   std_logic;
     signal wall_l:   std_logic;
     signal wall_u:   std_logic;
     signal wall_d:   std_logic;
-    signal wall_req: std_logic;  -- neighbour in req_next direction
-    signal wall_dir: std_logic;  -- neighbour in current direction
+    signal wall_req: std_logic;  -- whats next in req_next direction
+    signal wall_dir: std_logic;  -- whats next in current direction
 
-    -- Movement decision
+    -- ,ovement decision
     signal move:     std_logic;  -- '1' = move STEP pixels this clock
     signal move_dir: std_logic_vector(1 downto 0);
 begin
 
-    ----------------------------------------------------------------------
-    -- Tile position and neighbours
-    ----------------------------------------------------------------------
-    col     <= '0' & x(9 downto 5);
+    --tile position
+    col     <= '0' & x(9 downto 5); 
     row     <= '0' & y(9 downto 5);
     aligned <= '1' when (x(4 downto 0) = "00000") and
-                        (y(4 downto 0) = "00000") else '0';
+                        (y(4 downto 0) = "00000") else '0'; --center of tile
 
-    wall_r  <= tile_is_wall(col+1, row);
+   -- is wall a tile 1 for yes 0 for no
+    wall_r  <= tile_is_wall(col+1, row); 
     wall_l  <= tile_is_wall(col-1, row);
     wall_u  <= tile_is_wall(col, row-1);
     wall_d  <= tile_is_wall(col, row+1);
 
-    -- Select the neighbour flags for the request and for dir
+    -- flags for the request and for dir
     process(req_next, dir, wall_r, wall_l, wall_u, wall_d)
     begin
+        --if direction player requests is __ is that direction a wall
         case req_next is
             when DIR_RIGHT => wall_req <= wall_r;
             when DIR_LEFT  => wall_req <= wall_l;
@@ -116,6 +82,7 @@ begin
             when DIR_DOWN  => wall_req <= wall_d;
             when others    => wall_req <= '1';
         end case;
+        --if direction pacman is already going in is __ is that a wall?
         case dir is
             when DIR_RIGHT => wall_dir <= wall_r;
             when DIR_LEFT  => wall_dir <= wall_l;
@@ -125,9 +92,7 @@ begin
         end case;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Requested direction: latch the pressed button (priority encoder)
-    ----------------------------------------------------------------------
+    --requested direction
     process(req, up_i, down_i, left_i, right_i)
     begin
         if (up_i = '1') then
@@ -143,22 +108,22 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
+    
     -- Movement decision
-    ----------------------------------------------------------------------
+    
     -- Uses req_next (the request including a button pressed during
     -- this very clock), so a press on the tick clock is not missed.
     process(tick_i, enable_i, respawn_i, aligned, req_next, dir,
             wall_req, wall_dir)
     begin
-        -- Defaults (no latches, L5)
+        -- default: nothing happens
         dir_next <= dir;
         move     <= '0';
         move_dir <= dir;
         if (tick_i = '1') and (enable_i = '1') and
            (respawn_i = '0') then
             if (aligned = '1') then
-                if (wall_req = '0') then       -- turn (or go straight)
+                if (wall_req = '0') then       -- turn 
                     dir_next <= req_next;
                     move_dir <= req_next;
                     move     <= '1';
@@ -166,7 +131,7 @@ begin
                     move     <= '1';
                 end if;                        -- else stand still
             else
-                -- Between tiles: only an exact reverse is allowed
+                --  exact reverse 
                 if (req_next = (dir(1) & (not dir(0)))) then
                     dir_next <= req_next;
                     move_dir <= req_next;
@@ -176,9 +141,8 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Next position
-    ----------------------------------------------------------------------
+    -- updating position/coordinates
+  
     process(x, y, move, move_dir)
     begin
         x_next <= x;
@@ -194,9 +158,9 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
+   
     -- Clocked segment
-    ----------------------------------------------------------------------
+    
     process(clock_i, reset_i)
     begin
         if (reset_i = '1') then

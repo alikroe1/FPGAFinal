@@ -1,36 +1,4 @@
---------------------------------------------------------------------------
--- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Pac-Man team, Person B (Player)
--- Create Date:    2026-12-04
--- Design Name:    pacman
--- Module Name:    pacman_ctrl_sim
--- Project Name:   FPGA Pac-Man (simple version)
--- Target Devices: simulation only (GHDL --std=08 / Vivado simulator)
--- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
--- Description:
---   Self-checking test bench for pacman_ctrl (L2, L10).  A tick
---   process makes a 1-clock tick every TICK_N clocks (stands in for
---   frame_tick).  Directed tests:
---     0. start position (9*32, 12*32) facing left
---     1. hold LEFT: STEP pixels per tick, stops at the wall (x = 32)
---     2. respawn_i returns Pac-Man to the start
---     3. pre-turn: UP requested while moving right, turn happens at
---        x = 352 (first tile with an open tile above), not at x = 320
---     4. 90 degree request mid-tile waits for alignment; exact
---        reverse mid-tile happens on the next tick
---     5. enable_i = '0' freezes Pac-Man
---     6. long pseudo-random button sequence (about 4000 ticks)
---   An always-on checker process verifies on every clock: the 32x32
---   box never covers a wall tile (all four corners), position only
---   changes on an enabled tick and by exactly STEP, a 90 degree turn
---   only happens when aligned, respawn loads the start position.
---   Any failed assert stops the simulation (severity failure).
--- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, work.pacman_pkg
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
---   Run: see docs/player.md
---------------------------------------------------------------------------
+
 library IEEE;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
@@ -65,7 +33,7 @@ architecture arch of pacman_ctrl_sim is
     signal turns:     natural := 0;   -- number of 90 degree turns
     signal reverses:  natural := 0;   -- number of reversals
 
-    -- integer versions of the outputs, easier to compare
+    
     signal xi: natural;
     signal yi: natural;
 begin
@@ -115,11 +83,8 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Always-on checker.  At each rising edge the outputs still show
-    -- the values loaded at the previous edge, so "p_" variables hold
-    -- what the DUT saw at the previous edge and "x/y/d" what it made.
-    ----------------------------------------------------------------------
+   
+    --p_ variables hold data from previous DUT edge
     process(clock)
         variable x, y:       unsigned(9 downto 0);
         variable x2, y2:     unsigned(9 downto 0);  -- far corner
@@ -191,12 +156,10 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stimulus and directed checks
-    ----------------------------------------------------------------------
+    
     process
-        -- Wait for n ticks, then a quarter period so outputs are settled
-        -- (inputs therefore never change on a clock edge)
+        -- Wait for n ticks, then a 1/4 period so outputs are settled
+        
         procedure wait_ticks(n: natural) is
         begin
             for k in 1 to n loop

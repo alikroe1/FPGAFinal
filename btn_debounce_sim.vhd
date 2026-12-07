@@ -1,33 +1,4 @@
---------------------------------------------------------------------------
--- Company:        Johns Hopkins University, 520.424 FPGA Synthesis Lab
--- Engineer:       Pac-Man team, Person B (Player)
--- Create Date:    2026-12-04
--- Design Name:    pacman
--- Module Name:    btn_debounce_sim
--- Project Name:   FPGA Pac-Man (simple version)
--- Target Devices: simulation only (GHDL --std=08 / Vivado simulator)
--- Tool versions:  Vivado 2026.1 (also checked with GHDL, --std=08)
--- Description:
---   Self-checking test bench for btn_debounce (L2, L10: empty entity,
---   clock process, reset process, wait for, assert/report).
---   Three instances, all with PRESCALE = 4 (1 sample every 4 clocks):
---     dut_l : NBTN=2, ACTIVE='0' (active-low pins, like the board)
---     dut_h : NBTN=1, ACTIVE='1' (active-high pin)
---     dut_n : NBTN=1, ACTIVE='0', reset tied to '0' (power-on with
---             no reset at all: no press and no pulse may appear, L3)
---   Checks: no pulse / no press after power-on and reset, no output
---   glitch while the contacts bounce, press seen only after the
---   saturation time, exactly one 1-clock rising_o pulse per real
---   press, hysteresis keeps the state through a short glitch, release
---   seen only after the counter drains, a too-short press is ignored.
---   Any failed assert stops the simulation (severity failure); the
---   final report "PASS" is printed only if every check passed.
--- Dependencies:   IEEE.std_logic_1164, work.pacman_pkg
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
---   Run: see docs/player.md
---------------------------------------------------------------------------
+
 library IEEE;
 use IEEE.std_logic_1164.all;
 use work.pacman_pkg.all;
@@ -82,7 +53,7 @@ begin
         port map(clock_i => clock, reset_i => '0', buttons_i => btn_n,
                  pressed_o => pressed_n, rising_o => rising_n);
 
-    -- Clock process (stops when the test is done)
+    -- clock process
     process
     begin
         if (done = '1') then
@@ -94,7 +65,7 @@ begin
         wait for PERIOD/2;
     end process;
 
-    -- Reset process: release between clock edges (L2, L10)
+    -- reset process
     process
     begin
         reset <= '1';
@@ -103,9 +74,9 @@ begin
         wait;
     end process;
 
-    ----------------------------------------------------------------------
+    
     -- Monitor: count pulses and level changes, check pulse width
-    ----------------------------------------------------------------------
+
     process(clock)
         variable last_r0: std_logic := '0';
         variable last_r1: std_logic := '0';
@@ -155,12 +126,10 @@ begin
         end if;
     end process;
 
-    ----------------------------------------------------------------------
-    -- Stimulus and checks
-    ----------------------------------------------------------------------
+    
     process
         -- Bouncy transition of btn_l(0) towards level v: the contact
-        -- toggles 6 times (30..100 ns each, faster than one sample)
+        -- toggles 6 times 
         procedure bounce_l0(v: std_logic) is
         begin
             btn_l(0) <= v;      wait for 30 ns;
