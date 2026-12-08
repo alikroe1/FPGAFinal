@@ -50,9 +50,17 @@ architecture arch of pacman_top is
     signal state:       std_logic_vector(2 downto 0);
     signal enable:      std_logic;
     signal respawn:     std_logic;
-    signal scatter:     std_logic;  
+    signal scatter:     std_logic;
+    signal maze:        std_logic_vector(1 downto 0);
+    signal ghost_mode:  std_logic_vector(2*NUM_GHOSTS-1 downto 0);
+    signal power:       std_logic;
+    signal fright:      std_logic;
+    signal eaten:       std_logic_vector(NUM_GHOSTS-1 downto 0);
+    signal cherry:      std_logic;
+    signal invincible:  std_logic;
 
 begin
+    ghost_mode <= (others => '0');  -- replaced in Task 5
     u_dirbtn: btn_debounce
         generic map(
             NBTN     => 4,
@@ -139,21 +147,28 @@ begin
 
     u_game: game_state
         port map(
-            clock_i   => clock_i,
-            reset_i   => reset_i,
-            tick_i    => frame_tick,
-            start_i   => start_pulse(0),
-            pac_x_i   => pac_x,
-            pac_y_i   => pac_y,
-            ghost_x_i => ghost_x,
-            ghost_y_i => ghost_y,
-            pellets_o => pellets,
-            score_o   => score,
-            lives_o   => lives,
-            state_o   => state,
-            enable_o  => enable,
-            respawn_o => respawn,
-            scatter_o => scatter
+            clock_i      => clock_i,
+            reset_i      => reset_i,
+            tick_i       => frame_tick,
+            start_i      => start_pulse(0),
+            pac_x_i      => pac_x,
+            pac_y_i      => pac_y,
+            ghost_x_i    => ghost_x,
+            ghost_y_i    => ghost_y,
+            ghost_mode_i => ghost_mode,
+            pellets_o    => pellets,
+            score_o      => score,
+            lives_o      => lives,
+            state_o      => state,
+            enable_o     => enable,
+            respawn_o    => respawn,
+            scatter_o    => scatter,
+            maze_o       => maze,
+            power_o      => power,
+            fright_o     => fright,
+            eaten_o      => eaten,
+            cherry_o     => cherry,
+            invincible_o => invincible
         );
 
 

@@ -347,21 +347,28 @@ package pacman_pkg is
     -- Person D ----------------------------------------------------------
     component game_state
         port(
-            clock_i:   in  std_logic;
-            reset_i:   in  std_logic;
-            tick_i:    in  std_logic;
-            start_i:   in  std_logic;  -- 1-clock pulse (start button)
-            pac_x_i:   in  std_logic_vector(9 downto 0);
-            pac_y_i:   in  std_logic_vector(9 downto 0);
-            ghost_x_i: in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
-            ghost_y_i: in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
-            pellets_o: out std_logic_vector(NUM_TILES-1 downto 0);
-            score_o:   out std_logic_vector(15 downto 0); -- 4 BCD
-            lives_o:   out std_logic_vector(1 downto 0);
-            state_o:   out std_logic_vector(2 downto 0);
-            enable_o:  out std_logic;  -- movement allowed
-            respawn_o: out std_logic;  -- hold everyone at start
-            scatter_o: out std_logic   -- '1' = ghosts in scatter mode
+            clock_i:      in  std_logic;
+            reset_i:      in  std_logic;
+            tick_i:       in  std_logic;
+            start_i:      in  std_logic;  -- 1-clock pulse (start button)
+            pac_x_i:      in  std_logic_vector(9 downto 0);
+            pac_y_i:      in  std_logic_vector(9 downto 0);
+            ghost_x_i:    in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
+            ghost_y_i:    in  std_logic_vector(10*NUM_GHOSTS-1 downto 0);
+            ghost_mode_i: in  std_logic_vector(2*NUM_GHOSTS-1 downto 0);
+            pellets_o:    out std_logic_vector(NUM_TILES-1 downto 0);
+            score_o:      out std_logic_vector(15 downto 0); -- 4 BCD
+            lives_o:      out std_logic_vector(1 downto 0);
+            state_o:      out std_logic_vector(2 downto 0);
+            enable_o:     out std_logic;  -- movement allowed
+            respawn_o:    out std_logic;  -- hold everyone at start
+            scatter_o:    out std_logic;  -- '1' = ghosts in scatter mode
+            maze_o:       out std_logic_vector(1 downto 0);
+            power_o:      out std_logic;  -- 1 clock: power pellet eaten
+            fright_o:     out std_logic;  -- '1' = frightened time running
+            eaten_o:      out std_logic_vector(NUM_GHOSTS-1 downto 0);
+            cherry_o:     out std_logic;  -- '1' = cherry on its tile
+            invincible_o: out std_logic
         );
     end component;
 

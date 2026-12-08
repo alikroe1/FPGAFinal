@@ -23,9 +23,22 @@
 --     * scatter_o follows the 7/20/7/20/5/20/5 s schedule, then stays
 --       in chase, and restarts with scatter on a new life
 --     * asynchronous reset in the middle of a game
+--     * power-on and GAMEOVER+start go to the TITLE state, not READY
+--     * power pellet: +50, power_o pulse, 360-tick frightened time that
+--       pauses the scatter/chase timer
+--     * eating a frightened ghost: +200, eaten_o pulse, an already-eaten
+--       ghost gives no points and does not kill
+--     * invincible_o toggled by start while PLAYING; blocks collisions
+--     * cherry appears after 30 and 80 pellets eaten, +100 when eaten,
+--       times out after CHERRY_TICKS
+--     * WIN + start advances to the next maze (wrapping after the last),
+--       keeping score and lives; GAMEOVER + start resets to maze 0
+--     * collision wraps across the tunnel
 --   Prints a PASS / FAIL summary at the end.
 -- Dependencies:   game_state, pacman_pkg
 -- Revision:
+-- Revision 0.02 - Mazes, title, power pellets, frightened ghosts,
+--                 cherry, invincible, tunnel collision
 -- Revision 0.01 - File Created
 -- Additional Comments:
 --   Inputs are changed a few clocks after a tick, so they are seen by
@@ -69,26 +82,44 @@ architecture arch of game_state_sim is
     signal enable:    std_logic;
     signal respawn:   std_logic;
     signal scatter:   std_logic;
+    signal ghost_mode: std_logic_vector(2*NUM_GHOSTS-1 downto 0)
+                       := (others => '0');   -- all GM_NORMAL
+    signal maze:       std_logic_vector(1 downto 0);
+    signal power:      std_logic;
+    signal fright:     std_logic;
+    signal eaten:      std_logic_vector(NUM_GHOSTS-1 downto 0);
+    signal cherry:     std_logic;
+    signal invincible: std_logic;
+    type nat_g_t is array (0 to NUM_GHOSTS-1) of natural;
+    signal power_cnt:  natural := 0;          -- power_o pulses seen
+    signal eaten_cnt:  nat_g_t := (others => 0);
 
 begin
 
     dut: game_state
         port map(
-            clock_i   => clock,
-            reset_i   => reset,
-            tick_i    => tick,
-            start_i   => start,
-            pac_x_i   => pac_x,
-            pac_y_i   => pac_y,
-            ghost_x_i => ghost_x,
-            ghost_y_i => ghost_y,
-            pellets_o => pellets,
-            score_o   => score,
-            lives_o   => lives,
-            state_o   => state,
-            enable_o  => enable,
-            respawn_o => respawn,
-            scatter_o => scatter
+            clock_i      => clock,
+            reset_i      => reset,
+            tick_i       => tick,
+            start_i      => start,
+            pac_x_i      => pac_x,
+            pac_y_i      => pac_y,
+            ghost_x_i    => ghost_x,
+            ghost_y_i    => ghost_y,
+            ghost_mode_i => ghost_mode,
+            pellets_o    => pellets,
+            score_o      => score,
+            lives_o      => lives,
+            state_o      => state,
+            enable_o     => enable,
+            respawn_o    => respawn,
+            scatter_o    => scatter,
+            maze_o       => maze,
+            power_o      => power,
+            fright_o     => fright,
+            eaten_o      => eaten,
+            cherry_o     => cherry,
+            invincible_o => invincible
         );
 
     -- Clock (stops when the test is done)
@@ -125,6 +156,21 @@ begin
         wait until rising_edge(clock);
     end process;
 
+    -- Count 1-clock pulses that next_tick sampling would miss
+    process(clock)
+    begin
+        if rising_edge(clock) then
+            if (power = '1') then
+                power_cnt <= power_cnt + 1;
+            end if;
+            for k in 0 to NUM_GHOSTS-1 loop
+                if (eaten(k) = '1') then
+                    eaten_cnt(k) <= eaten_cnt(k) + 1;
+                end if;
+            end loop;
+        end if;
+    end process;
+
     -- Stimulus and checks
     process
         variable errors: natural := 0;
@@ -134,6 +180,7 @@ begin
 
         variable mism: natural := 0;
         variable want: std_logic;
+        variable s0, n2: natural;
 
         procedure check(cond: boolean; msg: string) is
         begin
@@ -205,12 +252,13 @@ begin
             return to_hstring(v);
         end function;
 
-        -- Index of the n-th pellet (0 = first) in PELLET_INIT
+        -- Index of the nth normal pellet (power pellets skipped) or of
+        -- the nth power pellet, in maze 0
         function pellet_idx(nth: natural) return natural is
             variable k: natural := 0;
         begin
             for i in 0 to NUM_TILES-1 loop
-                if (PELLET_INIT(i) = '1') then
+                if (PELLET_INIT(i) = '1') and (MAZE_POWER(0)(i) = '0') then
                     if (k = nth) then
                         return i;
                     end if;
@@ -220,16 +268,37 @@ begin
             return 0;
         end function;
 
-        -- Move Pac-Man onto the n-th pellet tile and let one tick pass
-        procedure eat_nth(nth: natural) is
-            variable idx: natural;
+        function power_idx(nth: natural) return natural is
+            variable k: natural := 0;
         begin
-            idx := pellet_idx(nth);
+            for i in 0 to NUM_TILES-1 loop
+                if (MAZE_POWER(0)(i) = '1') then
+                    if (k = nth) then
+                        return i;
+                    end if;
+                    k := k + 1;
+                end if;
+            end loop;
+            return 0;
+        end function;
+
+        procedure eat_at(idx: natural) is
+        begin
             put_pac((idx mod MAP_COLS)*TILE_SIZE,
                     (idx / MAP_COLS)*TILE_SIZE);
             next_tick;
             check(pellets(idx) = '0',
                   "pellet " & integer'image(idx) & " not eaten");
+        end procedure;
+
+        procedure eat_nth(nth: natural) is
+        begin
+            eat_at(pellet_idx(nth));
+        end procedure;
+
+        procedure eat_power(nth: natural) is
+        begin
+            eat_at(power_idx(nth));
         end procedure;
 
         procedure check_ready_wait(msg: string) is
@@ -246,11 +315,50 @@ begin
             check(enable = '1', msg & ": enable_o not 1 in PLAYING");
         end procedure;
 
+        procedure check_title(msg: string) is
+        begin
+            check(state = ST_TITLE, msg & ": state not TITLE");
+            check(respawn = '1', msg & ": respawn_o not 1 in TITLE");
+            check(enable = '0', msg & ": enable_o not 0 in TITLE");
+        end procedure;
+
+        procedure set_mode(k: natural; m: std_logic_vector(1 downto 0)) is
+        begin
+            ghost_mode(2*k+1 downto 2*k) <= m;
+        end procedure;
+
+        -- Asynchronous reset, then start a new game in maze 0
+        procedure fresh_game is
+        begin
+            ghosts_away;
+            ghost_mode <= (others => '0');
+            put_pac(HOME_X, HOME_Y);
+            wait for 0.3*PERIOD;
+            reset_tb <= '1';
+            wait for 2.6*PERIOD;
+            reset_tb <= '0';
+            next_tick;
+            check_title("fresh game");
+            pulse_start;
+            check_playing("fresh game");
+        end procedure;
+
+        -- Eat every pellet of maze m (any order), ending in WIN
+        procedure eat_maze(m: natural) is
+        begin
+            for i in 0 to NUM_TILES-1 loop
+                if (MAZE_PELLETS(m)(i) = '1') then
+                    eat_at(i);
+                end if;
+            end loop;
+        end procedure;
+
         procedure check_full_reset(msg: string) is
         begin
-            check_ready_wait(msg);
+            check_title(msg);
             check(score = x"0000", msg & ": score not 0");
             check(lives = "11", msg & ": lives not 3");
+            check(maze = "00", msg & ": maze not 0");
             check(pellets = PELLET_INIT, msg & ": pellets not full");
         end procedure;
 
@@ -289,7 +397,7 @@ begin
         report "Test 1: power-on state, first game waits for start";
         check_full_reset("power-on");
         ticks(200);
-        check_ready_wait("first game after 200 ticks");
+        check_title("first game after 200 ticks");
         pulse_start;
         check_playing("after start");
 
@@ -386,24 +494,28 @@ begin
         pulse_start;
         check_full_reset("after GAMEOVER + start");
         ticks(200);
-        check_ready_wait("new game after 200 ticks without start");
+        check_title("new game after 200 ticks without start");
         pulse_start;
         check_playing("second game started");
 
         ------------------------------------------------------------------
         report "Test 11: eat all " & integer'image(PELLET_TOTAL) &
                " pellets -> WIN";
-        for i in 0 to PELLET_TOTAL-2 loop
+        for i in 0 to PELLET_TOTAL-5 loop
             eat_nth(i);
         end loop;
+        for j in 0 to 2 loop
+            eat_power(j);
+        end loop;
         check_playing("one pellet left");
-        eat_nth(PELLET_TOTAL-1);
+        eat_power(3);
         check(state = ST_WIN, "not WIN after all pellets");
         check(enable = '0', "enable_o not 0 in WIN");
-        check(score = bcd(10*PELLET_TOTAL),
+        check(score = bcd(10*(PELLET_TOTAL-4) + 50*4),
               "score at WIN = " & hex(score));
         check(pellets = (pellets'range => '0'), "pellets left at WIN");
-        put_ghost(1, HOME_X, HOME_Y);       -- ghost on top: no effect
+        check(fright = '0', "fright_o still 1 in WIN");
+        put_ghost(1, HOME_X, HOME_Y);
         put_pac(HOME_X, HOME_Y);
         ticks(100);
         check(state = ST_WIN, "left WIN without start");
@@ -411,15 +523,19 @@ begin
         ghosts_away;
 
         ------------------------------------------------------------------
-        report "Test 12: start in WIN resets everything";
+        report "Test 12: start in WIN -> next maze, score and lives kept";
+        s0 := 10*(PELLET_TOTAL-4) + 50*4;
         pulse_start;
-        check_full_reset("after WIN + start");
+        check_ready_wait("after WIN + start");
+        check(maze = "01", "maze not 1 after WIN");
+        check(pellets = MAZE_PELLETS(1), "maze 1 pellets not loaded");
+        check(score = bcd(s0), "score not kept after WIN");
+        check(lives = "11", "lives not kept after WIN");
+        pulse_start;
+        check_playing("maze 1 started");
 
         ------------------------------------------------------------------
         report "Test 13: asynchronous reset in the middle of a game";
-        pulse_start;
-        eat_nth(0);
-        eat_nth(1);
         die(0, HOME_X, HOME_Y, 2);
         wait for 0.3*PERIOD;
         reset_tb <= '1';
@@ -428,7 +544,7 @@ begin
         next_tick;
         check_full_reset("after reset");
         ticks(150);
-        check_ready_wait("after reset, no auto-start");
+        check_title("after reset, no auto-start");
 
         ------------------------------------------------------------------
         report "Test 14: ghost mode schedule 7/20/7/20/5/20/5 s, then chase";
@@ -462,6 +578,134 @@ begin
               integer'image(mism) & " ticks");
         die(0, HOME_X, HOME_Y, 2);
         check(scatter = '1', "scatter_o not back to 1 for the new life");
+
+        ------------------------------------------------------------------
+        report "Test 15: power pellet: +50, power_o, 360 ticks, timer paused";
+        fresh_game;
+        ticks(400);                        -- scatter until tick 420
+        check(scatter = '1', "scatter_o not 1 before power pellet");
+        n := power_cnt;
+        eat_power(0);
+        check(score = x"0050", "power pellet score = " & hex(score));
+        check(power_cnt = n + 1, "power_o did not pulse once");
+        check(fright = '1', "fright_o not 1 after power pellet");
+        n2 := 1;
+        mism := 0;
+        loop
+            next_tick;
+            exit when (fright = '0') or (n2 > 1000);
+            n2 := n2 + 1;
+            if (scatter /= '1') then
+                mism := mism + 1;
+            end if;
+        end loop;
+        check(n2 = FRIGHT_TICKS, "frightened lasted " & integer'image(n2) &
+              " ticks, expected " & integer'image(FRIGHT_TICKS));
+        check(mism = 0, "scatter timer ran during frightened time");
+        n := 0;
+        while (scatter = '1') and (n < 100) loop
+            next_tick;
+            n := n + 1;
+        end loop;
+        check((n > 5) and (n < 30), "scatter did not end about 20 ticks " &
+              "after frightened time (" & integer'image(n) & ")");
+
+        ------------------------------------------------------------------
+        report "Test 16: eat a frightened ghost, ignore an eaten one";
+        fresh_game;
+        eat_power(1);
+        s0 := 50;
+        n := eaten_cnt(1);
+        set_mode(1, GM_FRIGHT);
+        put_ghost(1, HOME_X+5, HOME_Y);
+        put_pac(HOME_X, HOME_Y);
+        next_tick;
+        set_mode(1, GM_EATEN);             -- what the real ghost does
+        check(eaten_cnt(1) = n + 1, "eaten_o(1) did not pulse once");
+        check(score = bcd(s0 + 200), "score after ghost = " & hex(score));
+        check_playing("after eating a ghost");
+        ticks(5);
+        check_playing("eaten ghost on top of Pac-Man");
+        check(score = bcd(s0 + 200), "eaten ghost gave points again");
+        set_mode(1, GM_NORMAL);
+        next_tick;
+        check(state = ST_DYING, "normal ghost during frightened time " &
+              "did not kill");
+
+        ------------------------------------------------------------------
+        report "Test 17: invincible toggled by start in PLAYING";
+        fresh_game;
+        check(invincible = '0', "invincible after reset");
+        pulse_start;
+        check(invincible = '1', "start in PLAYING did not set invincible");
+        check_playing("invincible");
+        put_ghost(2, HOME_X, HOME_Y);
+        ticks(10);
+        check_playing("ghost on invincible Pac-Man");
+        check(lives = "11", "invincible Pac-Man lost a life");
+        ghosts_away;
+        pulse_start;
+        check(invincible = '0', "second start did not clear invincible");
+        put_ghost(2, HOME_X, HOME_Y);
+        next_tick;
+        check(state = ST_DYING, "ghost did not kill after invincible off");
+
+        ------------------------------------------------------------------
+        report "Test 18: cherry after 30 and 80 pellets, eaten, times out";
+        fresh_game;
+        for i in 0 to CHERRY_AT_1-2 loop
+            eat_nth(i);
+        end loop;
+        check(cherry = '0', "cherry before pellet 30");
+        eat_nth(CHERRY_AT_1-1);
+        check(cherry = '1', "no cherry after pellet 30");
+        s0 := 10*CHERRY_AT_1;
+        put_pac(CHERRY_COL*TILE_SIZE, CHERRY_ROW*TILE_SIZE);
+        next_tick;
+        check(cherry = '0', "cherry not eaten");
+        check(score = bcd(s0 + 100), "cherry score = " & hex(score));
+        for i in CHERRY_AT_1 to CHERRY_AT_2-1 loop
+            eat_nth(i);
+        end loop;
+        check(cherry = '1', "no cherry after pellet 80");
+        put_pac(HOME_X, HOME_Y);
+        n := 1;
+        loop
+            next_tick;
+            exit when (cherry = '0') or (n > 1000);
+            n := n + 1;
+        end loop;
+        check(n = CHERRY_TICKS, "cherry stayed " & integer'image(n) &
+              " ticks, expected " & integer'image(CHERRY_TICKS));
+
+        ------------------------------------------------------------------
+        report "Test 19: WIN advances through all four mazes and wraps";
+        fresh_game;
+        for m in 0 to NUM_MAZES-1 loop
+            check(to_integer(unsigned(maze)) = m,
+                  "maze " & integer'image(m) & " not selected");
+            eat_maze(m);
+            check(state = ST_WIN, "no WIN in maze " & integer'image(m));
+            pulse_start;
+            check_ready_wait("after WIN in maze " & integer'image(m));
+            check(pellets = MAZE_PELLETS((m+1) mod NUM_MAZES),
+                  "pellets of the next maze not loaded");
+            pulse_start;
+            check_playing("next maze");
+        end loop;
+        check(maze = "00", "maze did not wrap to 0");
+
+        ------------------------------------------------------------------
+        report "Test 20: collision across the tunnel";
+        fresh_game;
+        put_pac(4, 10*TILE_SIZE);          -- tunnel row of maze 0
+        put_ghost(0, SCREEN_W-30, 10*TILE_SIZE);   -- 34 px the short way
+        ticks(3);
+        check_playing("ghost 34 px away across the tunnel");
+        put_ghost(0, SCREEN_W-10, 10*TILE_SIZE);   -- 14 px the short way
+        next_tick;
+        check(state = ST_DYING, "no collision across the tunnel");
+        ghosts_away;
 
         ------------------------------------------------------------------
         if (errors = 0) then
