@@ -26,12 +26,14 @@
 --     Pac-Man on the 'P' tile facing left.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, work.pacman_pkg
 -- Revision:
+-- Revision 0.02 - maze_i selects the maze; x wraps at the screen edge
+--                 (tunnel), see wrap_add / wrap_sub in pacman_pkg
 -- Revision 0.01 - File Created
 -- Additional Comments:
 --   STEP must divide 32 so that alignment is always reached exactly.
 --   Neighbour tiles are computed on 6 bits (pad before compare, L4):
---   col-1 at col 0 gives 63 and col+1 at col 31 gives 32, both outside
---   the map, which tile_is_wall reports as wall.
+--   col-1 at col 0 gives 63 and col+1 at col 19 gives 20; tile_is_wall
+--   maps both across the tunnel.
 --------------------------------------------------------------------------
 library IEEE;
 use IEEE.std_logic_1164.all;
@@ -48,6 +50,7 @@ entity pacman_ctrl is
         tick_i:    in  std_logic;  -- frame tick (1 clock pulse)
         enable_i:  in  std_logic;  -- '1' = movement allowed
         respawn_i: in  std_logic;  -- '1' = hold at start tile
+        maze_i:    in  std_logic_vector(1 downto 0);  -- maze number
         up_i:      in  std_logic;  -- debounced levels, '1'=pressed
         down_i:    in  std_logic;
         left_i:    in  std_logic;
@@ -101,10 +104,10 @@ begin
     aligned <= '1' when (x(4 downto 0) = "00000") and
                         (y(4 downto 0) = "00000") else '0';
 
-    wall_r  <= tile_is_wall(col+1, row);
-    wall_l  <= tile_is_wall(col-1, row);
-    wall_u  <= tile_is_wall(col, row-1);
-    wall_d  <= tile_is_wall(col, row+1);
+    wall_r  <= tile_is_wall(unsigned(maze_i), col+1, row);
+    wall_l  <= tile_is_wall(unsigned(maze_i), col-1, row);
+    wall_u  <= tile_is_wall(unsigned(maze_i), col, row-1);
+    wall_d  <= tile_is_wall(unsigned(maze_i), col, row+1);
 
     -- Select the neighbour flags for the request and for dir
     process(req_next, dir, wall_r, wall_l, wall_u, wall_d)
@@ -185,8 +188,8 @@ begin
         y_next <= y;
         if (move = '1') then
             case move_dir is
-                when DIR_RIGHT => x_next <= x+STEP_U;
-                when DIR_LEFT  => x_next <= x-STEP_U;
+                when DIR_RIGHT => x_next <= wrap_add(x, STEP);
+                when DIR_LEFT  => x_next <= wrap_sub(x, STEP);
                 when DIR_UP    => y_next <= y-STEP_U;
                 when DIR_DOWN  => y_next <= y+STEP_U;
                 when others    => null;

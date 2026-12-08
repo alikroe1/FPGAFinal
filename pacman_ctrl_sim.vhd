@@ -20,6 +20,7 @@
 --        reverse mid-tile happens on the next tick
 --     5. enable_i = '0' freezes Pac-Man
 --     6. long pseudo-random button sequence (about 4000 ticks)
+--     7. tunnel on row 10: x 0 -> 638 going left, 638 -> 0 going right
 --   An always-on checker process verifies on every clock: the 32x32
 --   box never covers a wall tile (all four corners), position only
 --   changes on an enabled tick and by exactly STEP, a 90 degree turn
@@ -27,6 +28,7 @@
 --   Any failed assert stops the simulation (severity failure).
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, work.pacman_pkg
 -- Revision:
+-- Revision 0.02 - maze_i port, test 7: tunnel wrap both ways
 -- Revision 0.01 - File Created
 -- Additional Comments:
 --   Run: see docs/player.md
@@ -52,6 +54,7 @@ architecture arch of pacman_ctrl_sim is
     signal tick:    std_logic := '0';
     signal enable:  std_logic := '0';  -- like READY state
     signal respawn: std_logic := '0';
+    signal maze:    std_logic_vector(1 downto 0) := "00";
     signal up:      std_logic := '0';
     signal down:    std_logic := '0';
     signal left:    std_logic := '0';
@@ -73,9 +76,10 @@ begin
     dut: pacman_ctrl
         generic map(STEP => STEP)
         port map(clock_i => clock, reset_i => reset, tick_i => tick,
-                 enable_i => enable, respawn_i => respawn, up_i => up,
-                 down_i => down, left_i => left, right_i => right,
-                 pac_x_o => pac_x, pac_y_o => pac_y, pac_dir_o => pac_dir);
+                 enable_i => enable, respawn_i => respawn, maze_i => maze,
+                 up_i => up, down_i => down, left_i => left,
+                 right_i => right, pac_x_o => pac_x, pac_y_o => pac_y,
+                 pac_dir_o => pac_dir);
 
     xi <= to_integer(unsigned(pac_x));
     yi <= to_integer(unsigned(pac_y));
@@ -147,8 +151,12 @@ begin
                     report "Pac-Man overlaps a wall tile" severity failure;
 
                 if p_valid then
-                    dist := abs(to_integer(x)-to_integer(p_x))
-                          + abs(to_integer(y)-to_integer(p_y));
+                    -- x distance the short way round (tunnel)
+                    dist := abs(to_integer(x)-to_integer(p_x));
+                    if (dist > SCREEN_W/2) then
+                        dist := SCREEN_W - dist;
+                    end if;
+                    dist := dist + abs(to_integer(y)-to_integer(p_y));
                     p_aligned := (p_x(4 downto 0) = "00000") and
                                  (p_y(4 downto 0) = "00000");
                     if (p_respawn = '1') then
@@ -344,7 +352,30 @@ begin
         assert moved_px > 3000 and turns > 10
             report "random run did not exercise enough" severity failure;
 
-        report "pacman_ctrl_sim: PASS (all 7 checks + invariants)";
+        -- 7. Tunnel on row 10 of maze 0
+        do_respawn;
+        buttons('1', '0', '0', '0');        -- UP latched: left, then up
+        wait_ticks(60);                     -- at col 8 it turns up
+        assert xi = 256 and yi = 320 and pac_dir = DIR_UP
+            report "tunnel: did not reach (8,10)" severity failure;
+        buttons('0', '0', '1', '0');        -- LEFT along row 10
+        wait_ticks(128);                    -- 256 px
+        assert xi = 0 and yi = 320
+            report "tunnel: not at x=0" severity failure;
+        wait_ticks(1);
+        assert xi = SCREEN_W-STEP and yi = 320 and pac_dir = DIR_LEFT
+            report "tunnel: no wrap 0 -> 638" severity failure;
+        wait_ticks(31);
+        assert xi = 576 and yi = 320
+            report "tunnel: did not keep going left" severity failure;
+        buttons('0', '0', '0', '1');        -- reverse: RIGHT
+        wait_ticks(32);
+        assert xi = 0 and yi = 320 and pac_dir = DIR_RIGHT
+            report "tunnel: no wrap 638 -> 0" severity failure;
+        buttons('0', '0', '0', '0');
+        report "7. tunnel wraps both ways  ok";
+
+        report "pacman_ctrl_sim: PASS (all 8 checks + invariants)";
         done <= '1';
         wait;
     end process;

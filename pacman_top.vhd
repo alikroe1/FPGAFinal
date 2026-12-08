@@ -111,6 +111,7 @@ begin
             tick_i    => frame_tick,
             enable_i  => enable,
             respawn_i => respawn,
+            maze_i    => maze,
             up_i      => dir_pressed(3),
             down_i    => dir_pressed(2),
             left_i    => dir_pressed(1),

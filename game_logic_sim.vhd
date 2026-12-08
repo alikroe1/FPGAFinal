@@ -187,7 +187,7 @@ begin
         generic map(STEP => 2)
         port map(
             clock_i => clock, reset_i => reset, tick_i => tick,
-            enable_i => enable, respawn_i => respawn,
+            enable_i => enable, respawn_i => respawn, maze_i => maze,
             up_i => btn_up, down_i => btn_down,
             left_i => btn_left, right_i => btn_right,
             pac_x_o => pac_x, pac_y_o => pac_y, pac_dir_o => pac_dir);

@@ -297,6 +297,7 @@ package pacman_pkg is
             tick_i:    in  std_logic;  -- frame tick (1 clock pulse)
             enable_i:  in  std_logic;  -- '1' = movement allowed
             respawn_i: in  std_logic;  -- '1' = hold at start tile
+            maze_i:    in  std_logic_vector(1 downto 0); -- maze number
             up_i:      in  std_logic;  -- debounced levels, '1'=pressed
             down_i:    in  std_logic;
             left_i:    in  std_logic;
