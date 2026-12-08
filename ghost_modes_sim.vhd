@@ -9,10 +9,11 @@
 -- Tool versions:  Vivado 2025.1 simulator (--2008)
 -- Description:
 --   Self-checking tests of single ghosts (Lecture 10 style).
---   T1 tunnel: a Pinky started at tile (1,10) of maze 0, with Pac-Man
---      at (0,10) facing left (target 4 tiles left of the screen), must
---      go left, reach x=0 and wrap to x=638.  Every move is 2 px the
---      short way round.
+--   T1 tunnel: a Pinky started at tile (1,10) of maze 0, in scatter
+--      mode (scatter_i='1', target corner (0,0)) so there is no mode
+--      switch after reset and so no forced reversal.  Must go left,
+--      reach x=0 and wrap to x=638.  Every move is 2 px the short way
+--      round.
 -- Dependencies:   pacman_pkg, ghost
 -- Revision:
 -- Revision 0.01 - File Created
@@ -46,7 +47,7 @@ begin
             clock_i => clock, reset_i => reset, tick_i => tick,
             enable_i => '1', respawn_i => '0', maze_i => "00",
             pac_x_i => px(0), pac_y_i => px(10), pac_dir_i => DIR_LEFT,
-            scatter_i => '0',
+            scatter_i => '1',
             blinky_x_i => px(0), blinky_y_i => px(10),
             ghost_x_o => tx, ghost_y_o => ty);
 

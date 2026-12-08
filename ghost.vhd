@@ -295,8 +295,8 @@ begin
             y        <= START_Y;
             dir      <= D_UP;
             tick_cnt <= (others => '0');
-            scat_d   <= scatter_i;  -- seed with the current mode so
-            rev_pend <= '0';        -- reset never looks like a switch
+            scat_d   <= '1';
+            rev_pend <= '0';
         elsif rising_edge(clock_i) then
             scat_d <= scatter_i;
             if (respawn_i = '1') then
