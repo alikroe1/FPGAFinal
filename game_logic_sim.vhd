@@ -200,7 +200,7 @@ begin
                 PERSONALITY => GHOST_PERSONALITY(k))
             port map(
                 clock_i => clock, reset_i => reset, tick_i => tick,
-                enable_i => enable, respawn_i => respawn,
+                enable_i => enable, respawn_i => respawn, maze_i => maze,
                 pac_x_i => pac_x, pac_y_i => pac_y,
                 pac_dir_i => pac_dir,
                 scatter_i => scatter,

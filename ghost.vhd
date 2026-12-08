@@ -39,6 +39,9 @@
 --   no random numbers are used.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, pacman_pkg
 -- Revision:
+-- Revision 0.04 - maze_i (four mazes); tunnel: x wraps at the screen
+--                 edge and neighbour distances use column -1 / 20
+--                 across the tunnel
 -- Revision 0.03 - Scatter mode (corner targets, reverse on switch)
 -- Revision 0.02 - Targeting changed to the team's four-ghost spec
 -- Revision 0.01 - File Created
@@ -65,6 +68,7 @@ entity ghost is
         tick_i:    in  std_logic;  -- frame tick (1 clock pulse)
         enable_i:  in  std_logic;  -- '1' = movement allowed
         respawn_i: in  std_logic;  -- '1' = hold at start tile
+        maze_i:    in  std_logic_vector(1 downto 0); -- maze number
         pac_x_i:   in  std_logic_vector(9 downto 0); -- Pac-Man x
         pac_y_i:   in  std_logic_vector(9 downto 0); -- Pac-Man y
         pac_dir_i: in  std_logic_vector(1 downto 0); -- Pac-Man dir
@@ -104,6 +108,7 @@ architecture arch of ghost is
     -- One entry per direction code
     type tile_arr_t is array (0 to 3) of unsigned(5 downto 0);
     type dist_arr_t is array (0 to 3) of unsigned(13 downto 0);
+    type scol_arr_t is array (0 to 3) of signed(8 downto 0);
 
     -- Power-on values equal the reset values (L3)
     signal x:        unsigned(9 downto 0) := START_X; -- top-left pixel
@@ -208,7 +213,7 @@ begin
     ----------------------------------------------------------------------
     -- Direction decision (combinational, cool stuff). given where ghost is, where its facing, and the target, output best direction 
     ----------------------------------------------------------------------
-    process(x, y, dir, tgt_col, tgt_row) --reads every input
+    process(x, y, dir, tgt_col, tgt_row, maze_i) --reads every input
         variable col:      unsigned(5 downto 0);   -- ghost padded tile column
         variable row:      unsigned(5 downto 0);   -- ghost padded tile row
         variable ncol:     tile_arr_t;             -- neighbor tiles
@@ -216,6 +221,7 @@ begin
         variable open_d:   std_logic_vector(3 downto 0); -- not a wall (bit i = '1' if neighbor i is open)
         variable cand:     std_logic_vector(3 downto 0); -- bit i = '1' if neighbor i can be go through
         variable dist:     dist_arr_t;             -- squared distance
+        variable dcol:     scol_arr_t;  -- neighbour column for the distance
         variable dc, dr:   signed(8 downto 0); -- dx, dy to target for each nyeighbor
         variable best:     unsigned(13 downto 0); -- smallest distance neighbor
         variable best_d:   unsigned(1 downto 0); -- directoin to that best neigbor
@@ -235,7 +241,7 @@ begin
         -- Open neighbors.  Out of map counts as a wall: tile_is_wall
         -- handles that, and col-1 / row-1 at 0 wrap to 63 (outside). tile_is_wall is in pacman_pkg.vhd
         for i in 0 to 3 loop
-            open_d(i) := not tile_is_wall(ncol(i), nrow(i));
+            open_d(i) := not tile_is_wall(unsigned(maze_i), ncol(i), nrow(i));
         end loop;
 
         -- Candidates: open, but not the reverse of dir, unless the
@@ -247,11 +253,17 @@ begin
             cand := open_d;
         end if;
 
-        -- Squared straight-line distance from each neighbor to the
-        -- target.  Neighbors are 0..20 and targets -23..42, so each
-        -- difference fits in 9 signed bits and the sum in 14 bits.
+        -- Squared distance from each neighbor to the target.  The
+        -- distance column is -1 left of column 0 and 20 right of column
+        -- 19, so a ghost in the tunnel measures across the edge.
+        -- Neighbors are -1..20 and targets -23..42, so each difference
+        -- fits in 9 signed bits and the sum in 14 bits.
+        dcol(0) := signed(resize(col, 9)) + 1;
+        dcol(1) := signed(resize(col, 9)) - 1;
+        dcol(2) := signed(resize(col, 9));
+        dcol(3) := signed(resize(col, 9));
         for i in 0 to 3 loop
-            dc := signed(resize(ncol(i), 9)) - resize(tgt_col, 9);
+            dc := dcol(i) - resize(tgt_col, 9);
             dr := signed(resize(nrow(i), 9)) - resize(tgt_row, 9);
             dist(i) := ('0' & square(dc)) + ('0' & square(dr));
         end loop;
@@ -283,8 +295,8 @@ begin
             y        <= START_Y;
             dir      <= D_UP;
             tick_cnt <= (others => '0');
-            scat_d   <= '1';
-            rev_pend <= '0';
+            scat_d   <= scatter_i;  -- seed with the current mode so
+            rev_pend <= '0';        -- reset never looks like a switch
         elsif rising_edge(clock_i) then
             scat_d <= scatter_i;
             if (respawn_i = '1') then
@@ -311,16 +323,16 @@ begin
                     if (aligned = '1') then -- this is to check if you're on a tile center. You can't change directions if you're not on a tile cente.r 
                         case back is -- check back
                             when "00" =>
-                                back_ok := tile_is_wall(  --
+                                back_ok := tile_is_wall(unsigned(maze_i),
                                     x(9 downto 5) + 1, y(9 downto 5)) = '0';
                             when "01" =>
-                                back_ok := tile_is_wall(
+                                back_ok := tile_is_wall(unsigned(maze_i),
                                     x(9 downto 5) - 1, y(9 downto 5)) = '0';
                             when "10" =>
-                                back_ok := tile_is_wall(
+                                back_ok := tile_is_wall(unsigned(maze_i),
                                     x(9 downto 5), y(9 downto 5) - 1) = '0';
                             when others =>
-                                back_ok := tile_is_wall(
+                                back_ok := tile_is_wall(unsigned(maze_i),
                                     x(9 downto 5), y(9 downto 5) + 1) = '0';
                         end case;
                     end if;
@@ -334,8 +346,8 @@ begin
                     rev_pend <= '0';
                     dir <= move_dir;
                     case move_dir is
-                        when "00" =>  x <= x + 2;   -- right
-                        when "01" =>  x <= x - 2;   -- left
+                        when "00" =>  x <= wrap_add(x, 2);   -- right
+                        when "01" =>  x <= wrap_sub(x, 2);   -- left
                         when "10" =>  y <= y - 2;   -- up
                         when "11" =>  y <= y + 2;   -- down
                         when others => null;

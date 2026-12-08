@@ -41,6 +41,8 @@
 --   Pac-Man (for information only).
 -- Dependencies:   pacman_pkg, ghost
 -- Revision:
+-- Revision 0.04 - maze_i port; wall_at, step check and heat map wrap at
+--                 the tunnel
 -- Revision 0.03 - Scatter mode: corner targets, reversal on switch
 -- Revision 0.02 - Spec reference model replaces the CHASE statistics
 -- Revision 0.01 - File Created
@@ -107,11 +109,17 @@ architecture arch of ghost_sim is
     -- aligned tile.
     ----------------------------------------------------------------------
     function wall_at(c: integer; r: integer) return boolean is
+        variable cc: integer := c;
     begin
-        if (c < 0) or (r < 0) or (c >= MAP_COLS) or (r >= MAP_ROWS) then
+        if (cc = -1) then
+            cc := MAP_COLS-1;              -- across the tunnel
+        elsif (cc = MAP_COLS) then
+            cc := 0;
+        end if;
+        if (cc < 0) or (r < 0) or (cc >= MAP_COLS) or (r >= MAP_ROWS) then
             return true;
         end if;
-        return WALL_ROM(r)(c) = '1';
+        return WALL_ROM(r)(cc) = '1';
     end wall_at;
 
     function ref_dir(pers: natural; gx, gy, gdir: integer;
@@ -200,6 +208,7 @@ begin
                 tick_i    => tick,
                 enable_i  => enable,
                 respawn_i => respawn,
+                maze_i    => "00",
                 pac_x_i   => pac_x,
                 pac_y_i   => pac_y,
                 pac_dir_i => pac_dir,
@@ -411,6 +420,12 @@ begin
                 if prev_valid and not prev_resp then
                     dx := x - px(k);
                     dy := y - py(k);
+                    -- the short way round the screen (tunnel)
+                    if (dx > SCREEN_W/2) then
+                        dx := dx - SCREEN_W;
+                    elsif (dx < -SCREEN_W/2) then
+                        dx := dx + SCREEN_W;
+                    end if;
                     if not prev_move then
                         -- no tick at the last edge: must not move
                         if (dx /= 0) or (dy /= 0) then
@@ -514,7 +529,7 @@ begin
 
                 -- statistics, once per tick
                 if (tick = '1') then
-                    gc := (x + 16) / 32;
+                    gc := ((x + 16) / 32) mod MAP_COLS;
                     gr := (y + 16) / 32;
                     visits(k)(gr*MAP_COLS + gc) :=
                         visits(k)(gr*MAP_COLS + gc) + 1;

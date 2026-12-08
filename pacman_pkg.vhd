@@ -334,6 +334,7 @@ package pacman_pkg is
             tick_i:     in  std_logic;
             enable_i:   in  std_logic;
             respawn_i:  in  std_logic;
+            maze_i:     in  std_logic_vector(1 downto 0);
             pac_x_i:    in  std_logic_vector(9 downto 0);
             pac_y_i:    in  std_logic_vector(9 downto 0);
             pac_dir_i:  in  std_logic_vector(1 downto 0);

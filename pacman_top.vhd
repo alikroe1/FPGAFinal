@@ -135,6 +135,7 @@ begin
                 tick_i    => frame_tick,
                 enable_i  => enable,
                 respawn_i => respawn,
+                maze_i    => maze,
                 pac_x_i   => pac_x,
                 pac_y_i   => pac_y,
                 pac_dir_i => pac_dir,

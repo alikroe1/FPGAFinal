@@ -16,6 +16,7 @@ btn_debounce_sim.vhd
 pacman_ctrl_sim.vhd
 lfsr16_sim.vhd
 ghost_sim.vhd
+ghost_modes_sim.vhd
 game_state_sim.vhd
 game_logic_sim.vhd
 pacman_sim.vhd
