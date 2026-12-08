@@ -10,6 +10,7 @@ ghost.vhd
 game_state.vhd
 pacman_top.vhd
 vga_sync_sim.vhd
+pacman_pkg_sim.vhd
 renderer_sim.vhd
 btn_debounce_sim.vhd
 pacman_ctrl_sim.vhd

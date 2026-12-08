@@ -20,6 +20,10 @@
 --       telling the whole team.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std
 -- Revision:
+-- Revision 0.03 - Four mazes (MAZES), tunnel row with wrapping
+--                 tile_is_wall, wrap_add / wrap_sub, power pellets
+--                 ('o'), cherry tile ('C'), ST_TITLE, ghost modes,
+--                 timing constants, new component ports (see CHANGES.md)
 -- Revision 0.02 - ghost: PERSONALITY generic, pac_dir_i and
 --                 blinky_x_i/blinky_y_i ports (team ghost spec);
 --                 scatter_i (ghost) and scatter_o (game_state)
@@ -48,42 +52,111 @@ package pacman_pkg is
     constant NUM_TILES:  natural := MAP_COLS*MAP_ROWS;  -- 300
     constant NUM_GHOSTS: natural := 4;
 
+    -- The mazes.  '#' = wall, '.' = pellet, 'o' = power pellet,
+    -- ' ' = empty floor, 'P' = Pac-Man start tile, 'G' = ghost start
+    -- tiles (4), 'C' = cherry tile (empty floor).  Row 0 is the HUD and
+    -- stays blank.  Rows 1 and 14 are walls.  Columns 0 and 19 are
+    -- walls except on one tunnel row, whose end tiles are ' ' and where
+    -- sprites wrap from one side of the screen to the other.
+    -- P, G and C are on the same tiles in every maze (the start tiles
+    -- are generics); pacman_pkg_sim checks this and that every open
+    -- tile can be reached.
     ----------------------------------------------------------------------
-    -- The maze.  '#' = wall, '.' = pellet, ' ' = empty floor,
-    -- 'P' = Pac-Man start tile, 'G' = ghost start tiles (4 of them).
-    -- Row 0 is the heads-up display (score / lives / message) and must
-    -- stay blank.  Rows 1 and 14 and columns 0 and 19 are the border.
-    ----------------------------------------------------------------------
+    constant NUM_MAZES: natural := 4;
     type maze_txt_t is array (0 to MAP_ROWS-1) of string(1 to MAP_COLS);
-    constant MAZE_TXT: maze_txt_t := (
-        "                    ",   -- 0  HUD
-        "####################",   -- 1
-        "#........##........#",   -- 2
-        "#.##.###.##.###.##.#",   -- 3
-        "#..................#",   -- 4
-        "#.##.#.######.#.##.#",   -- 5
-        "#....#...##...#....#",   -- 6
-        "####.###.GG.###.####",   -- 7
-        "####.#..G..G..#.####",   -- 8
-        "####.#.######.#.####",   -- 9
-        "#........##........#",   -- 10
-        "#.##.###.##.###.##.#",   -- 11
-        "#........P.........#",   -- 12
-        "#.#...#.####.#...#.#",   -- 13
-        "####################"    -- 14
+    type maze_set_t is array (0 to NUM_MAZES-1) of maze_txt_t;
+    constant MAZES: maze_set_t := (
+        (   -- maze 0: the first maze, tunnel on row 10
+            "                    ",   -- 0  HUD
+            "####################",   -- 1
+            "#o.......##.......o#",   -- 2
+            "#.##.###.##.###.##.#",   -- 3
+            "#..................#",   -- 4
+            "#.##.#.######.#.##.#",   -- 5
+            "#....#...##...#....#",   -- 6
+            "####.###.GG.###.####",   -- 7
+            "####.#..G..G..#.####",   -- 8
+            "####.#.######.#.####",   -- 9
+            " ........##........ ",   -- 10 tunnel
+            "#.##.###.##.###.##.#",   -- 11
+            "#o.......PC.......o#",   -- 12
+            "#.#...#.####.#...#.#",   -- 13
+            "####################"    -- 14
+        ),
+        (   -- maze 1: tunnel on row 8
+            "                    ",
+            "####################",
+            "#o..#....##....#..o#",
+            "#.#.#.##.##.##.#.#.#",
+            "#.#..............#.#",
+            "#...#.#.####.#.#...#",
+            "###..#........#..###",
+            "####.###.GG.###.####",
+            " ....#..G..G..#.... ",
+            "####.#.######.#.####",
+            "#..................#",
+            "#.##.#.######.#.##.#",
+            "#o...#...PC...#...o#",
+            "#...#..#....#..#...#",
+            "####################"
+        ),
+        (   -- maze 2: tunnel on row 4
+            "                    ",
+            "####################",
+            "#o....#......#....o#",
+            "#.##.##.#..#.##.##.#",
+            " .................. ",
+            "#.#.##.######.##.#.#",
+            "#.#...#......#...#.#",
+            "####.###.GG.###.####",
+            "####.#..G..G..#.####",
+            "####.#.######.#.####",
+            "#........##........#",
+            "#.#.##.#....#.##.#.#",
+            "#o#....#.PC.#....#o#",
+            "#...#....##....#...#",
+            "####################"
+        ),
+        (   -- maze 3: tunnel on row 6
+            "                    ",
+            "####################",
+            "#o.#............#.o#",
+            "#.#..#..####..#..#.#",
+            "#.#.##........##.#.#",
+            "#...#..#.##.#..#...#",
+            " ....#........#.... ",
+            "####.###.GG.###.####",
+            "####.#..G..G..#.####",
+            "####.#.######.#.####",
+            "#....#........#....#",
+            "#.##.#...##...#.##.#",
+            "#o..#....PC....#..o#",
+            "#.##..#.####.#..##.#",
+            "####################"
+        )
     );
+    constant MAZE_TXT: maze_txt_t := MAZES(0);  -- first maze
 
-    -- Wall ROM: WALL_ROM(row)(col) = '1' when that tile is a wall.
+    -- Wall ROMs: WALL_ROMS(maze)(row)(col) = '1' when that tile is a wall.
     type wall_rom_t is array (0 to MAP_ROWS-1)
         of std_logic_vector(MAP_COLS-1 downto 0);
+    type wall_set_t is array (0 to NUM_MAZES-1) of wall_rom_t;
     function build_walls(txt: maze_txt_t) return wall_rom_t;
-    constant WALL_ROM: wall_rom_t;
+    constant WALL_ROMS: wall_set_t;
+    constant WALL_ROM:  wall_rom_t;   -- maze 0
 
-    -- Initial pellet map, one bit per tile, index = row*MAP_COLS+col.
-    function build_pellets(txt: maze_txt_t) return std_logic_vector;
-    function count_pellets(txt: maze_txt_t) return natural;
-    constant PELLET_INIT:  std_logic_vector(NUM_TILES-1 downto 0);
-    constant PELLET_TOTAL: natural;  -- 125 for the maze above
+    -- One bit per tile, index = row*MAP_COLS+col.
+    subtype tile_bits_t is std_logic_vector(NUM_TILES-1 downto 0);
+    type tile_set_t is array (0 to NUM_MAZES-1) of tile_bits_t;
+    type nat_maze_t is array (0 to NUM_MAZES-1) of natural;
+    -- '1' on the tiles whose character is one of chars
+    function build_tiles(txt: maze_txt_t; chars: string) return tile_bits_t;
+    function count_tiles(txt: maze_txt_t; chars: string) return natural;
+    constant MAZE_PELLETS:      tile_set_t;  -- '.' and 'o'
+    constant MAZE_POWER:        tile_set_t;  -- 'o' only
+    constant MAZE_PELLET_TOTAL: nat_maze_t;  -- 124, 134, 130, 130
+    constant PELLET_INIT:       tile_bits_t; -- maze 0
+    constant PELLET_TOTAL:      natural;     -- maze 0
 
     -- Start tiles found in the maze text (n = which occurrence, 0..)
     function find_col(txt: maze_txt_t; ch: character; n: natural)
@@ -95,14 +168,27 @@ package pacman_pkg is
     constant PAC_START_ROW:   natural;
     constant GHOST_START_COL: nat_array_t;
     constant GHOST_START_ROW: nat_array_t;
+    constant CHERRY_COL:      natural;
+    constant CHERRY_ROW:      natural;
 
     ----------------------------------------------------------------------
     -- Helper functions (all synthesizable, pure)
     ----------------------------------------------------------------------
-    -- '1' if tile (col,row) is a wall OR is outside the map.
+    -- '1' if tile (col,row) of the maze is a wall or outside the map.
+    -- col = MAP_COLS (right of column 19) and col = 2**col'length-1
+    -- (column 0 minus 1) are the tiles across the tunnel.
+    function tile_is_wall(maze: unsigned; col: unsigned; row: unsigned)
+        return std_logic;
+    -- The same for maze 0 (used by the test benches).
     function tile_is_wall(col: unsigned; row: unsigned) return std_logic;
     -- row*MAP_COLS+col, for indexing the pellet vector.
     function tile_index(col: unsigned; row: unsigned) return natural;
+    -- x+step and x-step on the 640 px wide screen, wrapping round for
+    -- the tunnel.  x and the result are 0..SCREEN_W-1.
+    function wrap_add(x: unsigned(9 downto 0); step: natural)
+        return unsigned;
+    function wrap_sub(x: unsigned(9 downto 0); step: natural)
+        return unsigned;
 
     ----------------------------------------------------------------------
     -- Direction codes (2 bits)
@@ -121,6 +207,23 @@ package pacman_pkg is
     constant ST_DYING:    std_logic_vector(2 downto 0) := "010";
     constant ST_WIN:      std_logic_vector(2 downto 0) := "011";
     constant ST_GAMEOVER: std_logic_vector(2 downto 0) := "100";
+    constant ST_TITLE:    std_logic_vector(2 downto 0) := "101";
+
+    ----------------------------------------------------------------------
+    -- Ghost modes (2 bits) driven by ghost, read by game_state, renderer
+    ----------------------------------------------------------------------
+    constant GM_NORMAL: std_logic_vector(1 downto 0) := "00";
+    constant GM_FRIGHT: std_logic_vector(1 downto 0) := "01";
+    constant GM_EATEN:  std_logic_vector(1 downto 0) := "10";
+
+    -- Times in frame ticks (60 per second) and cherry pellet counts
+    constant FRIGHT_TICKS: natural := 360;  -- frightened time, 6 s
+    constant CHERRY_TICKS: natural := 600;  -- cherry stays 10 s
+    constant CHERRY_AT_1:  natural := 30;   -- pellets eaten in a maze
+    constant CHERRY_AT_2:  natural := 80;   -- when a cherry appears
+
+    -- Full-screen pictures in art_pkg: 0 title, 1 win, 2 game over
+    constant NUM_ART: natural := 3;
 
     ----------------------------------------------------------------------
     -- Component declarations: the team interface contract
@@ -298,32 +401,36 @@ package body pacman_pkg is
         return ret;
     end build_walls;
 
-    function build_pellets(txt: maze_txt_t) return std_logic_vector is
-        variable ret: std_logic_vector(NUM_TILES-1 downto 0)
-            := (others => '0');
+    function build_tiles(txt: maze_txt_t; chars: string)
+        return tile_bits_t is
+        variable ret: tile_bits_t := (others => '0');
     begin
         for r in 0 to MAP_ROWS-1 loop
             for c in 0 to MAP_COLS-1 loop
-                if (txt(r)(c+1) = '.') then
-                    ret(r*MAP_COLS+c) := '1';
-                end if;
+                for k in chars'range loop
+                    if (txt(r)(c+1) = chars(k)) then
+                        ret(r*MAP_COLS+c) := '1';
+                    end if;
+                end loop;
             end loop;
         end loop;
         return ret;
-    end build_pellets;
+    end build_tiles;
 
-    function count_pellets(txt: maze_txt_t) return natural is
+    function count_tiles(txt: maze_txt_t; chars: string) return natural is
         variable n: natural := 0;
     begin
         for r in 0 to MAP_ROWS-1 loop
             for c in 0 to MAP_COLS-1 loop
-                if (txt(r)(c+1) = '.') then
-                    n := n+1;
-                end if;
+                for k in chars'range loop
+                    if (txt(r)(c+1) = chars(k)) then
+                        n := n+1;
+                    end if;
+                end loop;
             end loop;
         end loop;
         return n;
-    end count_pellets;
+    end count_tiles;
 
     function find_col(txt: maze_txt_t; ch: character; n: natural)
         return natural is
@@ -359,10 +466,21 @@ package body pacman_pkg is
         return 0;
     end find_row;
 
-    constant WALL_ROM:     wall_rom_t := build_walls(MAZE_TXT);
-    constant PELLET_INIT:  std_logic_vector(NUM_TILES-1 downto 0)
-                           := build_pellets(MAZE_TXT);
-    constant PELLET_TOTAL: natural := count_pellets(MAZE_TXT);
+    constant WALL_ROMS: wall_set_t := (
+        build_walls(MAZES(0)), build_walls(MAZES(1)),
+        build_walls(MAZES(2)), build_walls(MAZES(3)));
+    constant WALL_ROM: wall_rom_t := WALL_ROMS(0);
+    constant MAZE_PELLETS: tile_set_t := (
+        build_tiles(MAZES(0), ".o"), build_tiles(MAZES(1), ".o"),
+        build_tiles(MAZES(2), ".o"), build_tiles(MAZES(3), ".o"));
+    constant MAZE_POWER: tile_set_t := (
+        build_tiles(MAZES(0), "o"), build_tiles(MAZES(1), "o"),
+        build_tiles(MAZES(2), "o"), build_tiles(MAZES(3), "o"));
+    constant MAZE_PELLET_TOTAL: nat_maze_t := (
+        count_tiles(MAZES(0), ".o"), count_tiles(MAZES(1), ".o"),
+        count_tiles(MAZES(2), ".o"), count_tiles(MAZES(3), ".o"));
+    constant PELLET_INIT:  tile_bits_t := MAZE_PELLETS(0);
+    constant PELLET_TOTAL: natural     := MAZE_PELLET_TOTAL(0);
 
     constant PAC_START_COL: natural := find_col(MAZE_TXT, 'P', 0);
     constant PAC_START_ROW: natural := find_row(MAZE_TXT, 'P', 0);
@@ -372,19 +490,51 @@ package body pacman_pkg is
     constant GHOST_START_ROW: nat_array_t := (
         find_row(MAZE_TXT, 'G', 0), find_row(MAZE_TXT, 'G', 1),
         find_row(MAZE_TXT, 'G', 2), find_row(MAZE_TXT, 'G', 3));
+    constant CHERRY_COL: natural := find_col(MAZE_TXT, 'C', 0);
+    constant CHERRY_ROW: natural := find_row(MAZE_TXT, 'C', 0);
+
+    function tile_is_wall(maze: unsigned; col: unsigned; row: unsigned)
+        return std_logic is
+        variable c: natural;
+    begin
+        c := to_integer(col);
+        if (c = MAP_COLS) then
+            c := 0;                       -- right of column 19
+        elsif (c = 2**col'length - 1) then
+            c := MAP_COLS-1;              -- left of column 0
+        end if;
+        if (c >= MAP_COLS) or (to_integer(row) >= MAP_ROWS) then
+            return '1';
+        end if;
+        return WALL_ROMS(to_integer(maze))(to_integer(row))(c);
+    end tile_is_wall;
 
     function tile_is_wall(col: unsigned; row: unsigned) return std_logic is
     begin
-        if (to_integer(col) >= MAP_COLS) or
-           (to_integer(row) >= MAP_ROWS) then
-            return '1';
-        end if;
-        return WALL_ROM(to_integer(row))(to_integer(col));
+        return tile_is_wall(to_unsigned(0, 2), col, row);
     end tile_is_wall;
 
     function tile_index(col: unsigned; row: unsigned) return natural is
     begin
         return to_integer(row)*MAP_COLS + to_integer(col);
     end tile_index;
+
+    function wrap_add(x: unsigned(9 downto 0); step: natural)
+        return unsigned is
+    begin
+        if (to_integer(x) + step >= SCREEN_W) then
+            return x + step - SCREEN_W;
+        end if;
+        return x + step;
+    end wrap_add;
+
+    function wrap_sub(x: unsigned(9 downto 0); step: natural)
+        return unsigned is
+    begin
+        if (to_integer(x) < step) then
+            return x + (SCREEN_W - step);
+        end if;
+        return x - step;
+    end wrap_sub;
 
 end package body pacman_pkg;
