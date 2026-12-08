@@ -21,6 +21,10 @@ entity renderer is
         score_i:    in  std_logic_vector(15 downto 0);
         lives_i:    in  std_logic_vector(1 downto 0);
         state_i:    in  std_logic_vector(2 downto 0);
+        maze_i:       in  std_logic_vector(1 downto 0);
+        ghost_mode_i: in  std_logic_vector(2*NUM_GHOSTS-1 downto 0);
+        cherry_i:     in  std_logic;
+        invincible_i: in  std_logic;
         red_o:      out std_logic_vector(3 downto 0);
         green_o:    out std_logic_vector(3 downto 0);
         blue_o:     out std_logic_vector(3 downto 0);
@@ -41,6 +45,11 @@ architecture arch of renderer is
     constant C_PUPIL:     color_t := x"22C";
     constant C_TEXT:      color_t := x"FFF";
     constant C_TEXT_RED:  color_t := x"F00";
+    constant C_FRIGHT:      color_t := x"22F";
+    constant C_FRIGHT_FACE: color_t := x"FCA";
+    constant C_EATEN:       color_t := x"FFF";
+    constant C_CHERRY:      color_t := x"F00";
+    constant C_STEM:        color_t := x"0A0";
     type ghost_color_t is array (0 to NUM_GHOSTS-1) of color_t;
     constant GHOST_COLOR: ghost_color_t := (
         x"F00",
@@ -51,6 +60,7 @@ architecture arch of renderer is
 
     constant R2_PAC:  natural := 729;
     constant R2_ICON: natural := 441;
+    constant R2_POWER: natural := 144;  -- power pellet, radius 6 px
 
     constant CH_A:     natural := 10;
     constant CH_C:     natural := 11;
@@ -208,9 +218,65 @@ architecture arch of renderer is
     constant GHOST_LO: sprite_rom_t := build_sprite(GHOST_TXT, "#B");
     constant GHOST_HI: sprite_rom_t := build_sprite(GHOST_TXT, "WB");
 
+    -- second skirt for the walking animation
+    function with_skirt(txt: sprite_txt_t; a, b, c: string)
+        return sprite_txt_t is
+        variable ret: sprite_txt_t := txt;
+    begin
+        ret(27) := a;
+        ret(28) := b;
+        ret(29) := c;
+        return ret;
+    end with_skirt;
+    constant GHOST2_TXT: sprite_txt_t := with_skirt(GHOST_TXT,
+        "..##..#####..#####..#####..###..",
+        "..#....###....###....###....##..",
+        "........#......#......#.........");
+    constant GHOST2_LO: sprite_rom_t := build_sprite(GHOST2_TXT, "#B");
+    constant GHOST2_HI: sprite_rom_t := build_sprite(GHOST2_TXT, "WB");
+
+    -- 'R' red, 'G' stem, 'W' highlight
+    constant CHERRY_TXT: sprite_txt_t := (
+        "................................",
+        "................................",
+        "........................GGGG....",
+        "......................GGG.......",
+        ".....................GGG........",
+        "....................GGGG........",
+        "...................GG.GG........",
+        "...................GG.GG........",
+        "..................GG..GG........",
+        ".................GG...GG........",
+        "................GG....GG........",
+        "...............GG.....GG........",
+        "..............GG......GG........",
+        ".............GG.......GG........",
+        ".............GG.......GG........",
+        "..........R.GG........GG........",
+        ".......RRRRRRR........RG........",
+        "......RRRRRRRRR....RRRRRRR......",
+        ".....RRWRRRRRRRR..RRRRRRRRR.....",
+        "....RRWWWRRRRRRRRRRWRRRRRRRR....",
+        "....RRRWRRRRRRRRRRWWWRRRRRRRR...",
+        "....RRRRRRRRRRRRRRRWRRRRRRRRR...",
+        "...RRRRRRRRRRRRRRRRRRRRRRRRRR...",
+        "....RRRRRRRRRRRRRRRRRRRRRRRRRR..",
+        "....RRRRRRRRRRRRRRRRRRRRRRRRR...",
+        "....RRRRRRRRRRRRRRRRRRRRRRRRR...",
+        ".....RRRRRRRRRRRRRRRRRRRRRRRR...",
+        "......RRRRRRRRR..RRRRRRRRRRR....",
+        ".......RRRRRRR....RRRRRRRRR.....",
+        "..........R........RRRRRRR......",
+        "......................R.........",
+        "................................"
+    );
+    constant CHERRY_LO: sprite_rom_t := build_sprite(CHERRY_TXT, "RW");
+    constant CHERRY_HI: sprite_rom_t := build_sprite(CHERRY_TXT, "GW");
+
     function hud_char(cell:  unsigned(5 downto 0);
                       state: std_logic_vector(2 downto 0);
-                      score: std_logic_vector(15 downto 0))
+                      score: std_logic_vector(15 downto 0);
+                      inv:   std_logic)
         return natural is
         variable c:   natural;
         variable ret: natural;
@@ -229,6 +295,14 @@ architecture arch of renderer is
             when 10 => ret := to_integer(unsigned(score(3 downto 0)));
             when others => null;
         end case;
+        if (inv = '1') then
+            case c is
+                when 12 => ret := CH_I;
+                when 13 => ret := CH_N;
+                when 14 => ret := CH_V;
+                when others => null;
+            end case;
+        end if;
         if (state = ST_READY) then
             case c is
                 when 17 => ret := CH_R;
@@ -292,6 +366,8 @@ architecture arch of renderer is
     signal s1_gcol:     unsigned(2 downto 0);
     signal s1_txt_cls:  unsigned(1 downto 0);
     signal s1_icon:     std_logic;
+    signal s1_pow:        std_logic;
+    signal s1_cherry_in:  std_logic;
 
 
     signal s2_vid:      std_logic;
@@ -315,6 +391,8 @@ architecture arch of renderer is
     signal s2_icon_r2:  unsigned(10 downto 0);
     signal s2_icon_f:   signed(6 downto 0);
     signal s2_icon_s:   signed(6 downto 0);
+    signal s2_power:    std_logic;
+    signal s2_cherry:   unsigned(1 downto 0);
 
     signal s3_vid:      std_logic;
     signal s3_hs:       std_logic;
@@ -328,6 +406,8 @@ architecture arch of renderer is
     signal s3_txt:      std_logic;
     signal s3_txt_cls:  unsigned(1 downto 0);
     signal s3_icon:     std_logic;
+    signal s3_power:    std_logic;
+    signal s3_cherry:   unsigned(1 downto 0);
 
     signal out_color:   color_t;
     signal out_hs:      std_logic;
@@ -346,6 +426,19 @@ architecture arch of renderer is
             return a;
         end if;
     end magnitude;
+
+    -- offset of pixel p from a sprite's left edge s, round the 640 px
+    -- screen, so a sprite in the tunnel shows on both edges
+    function wrap_offset(p: unsigned(9 downto 0); s: unsigned(9 downto 0))
+        return unsigned is
+        variable d: unsigned(10 downto 0);
+    begin
+        d := ('0' & p) - ('0' & s);
+        if (d(10) = '1') then
+            d := d + SCREEN_W;
+        end if;
+        return d;
+    end wrap_offset;
 
 begin
 
@@ -390,6 +483,8 @@ begin
             s1_gcol    <= (others => '0');
             s1_txt_cls <= (others => '0');
             s1_icon    <= '0';
+            s1_pow       <= '0';
+            s1_cherry_in <= '0';
         elsif rising_edge(clock_i) then
             x   := unsigned(pixel_x_i);
             y   := unsigned(pixel_y_i);
@@ -407,25 +502,28 @@ begin
                 s1_hud <= '0';
             end if;
 
-            s1_wall(0) <= tile_is_wall(col,   row);
-            s1_wall(1) <= tile_is_wall(col-1, row);
-            s1_wall(2) <= tile_is_wall(col+1, row);
-            s1_wall(3) <= tile_is_wall(col,   row-1);
-            s1_wall(4) <= tile_is_wall(col,   row+1);
-            s1_wall(5) <= tile_is_wall(col-1, row-1);
-            s1_wall(6) <= tile_is_wall(col+1, row-1);
-            s1_wall(7) <= tile_is_wall(col-1, row+1);
-            s1_wall(8) <= tile_is_wall(col+1, row+1);
+            s1_wall(0) <= tile_is_wall(unsigned(maze_i), col,   row);
+            s1_wall(1) <= tile_is_wall(unsigned(maze_i), col-1, row);
+            s1_wall(2) <= tile_is_wall(unsigned(maze_i), col+1, row);
+            s1_wall(3) <= tile_is_wall(unsigned(maze_i), col,   row-1);
+            s1_wall(4) <= tile_is_wall(unsigned(maze_i), col,   row+1);
+            s1_wall(5) <= tile_is_wall(unsigned(maze_i), col-1, row-1);
+            s1_wall(6) <= tile_is_wall(unsigned(maze_i), col+1, row-1);
+            s1_wall(7) <= tile_is_wall(unsigned(maze_i), col-1, row+1);
+            s1_wall(8) <= tile_is_wall(unsigned(maze_i), col+1, row+1);
 
             if (row < MAP_ROWS) and (col < MAP_COLS) then
                 s1_pel_ok  <= '1';
                 s1_pel_idx <= to_unsigned(tile_index(col, row), 9);
+                s1_pow <= MAZE_POWER(to_integer(unsigned(maze_i)))
+                                     (tile_index(col, row));
             else
                 s1_pel_ok  <= '0';
                 s1_pel_idx <= (others => '0');
+                s1_pow <= '0';
             end if;
 
-            dx := ('0' & x) - ('0' & unsigned(pac_x_i));
+            dx := wrap_offset(x, unsigned(pac_x_i));
             dy := ('0' & y) - ('0' & unsigned(pac_y_i));
             s1_pac_lx <= dx(4 downto 0);
             s1_pac_ly <= dy(4 downto 0);
@@ -436,8 +534,8 @@ begin
             end if;
 
             for k in 0 to NUM_GHOSTS-1 loop
-                dx := ('0' & x)
-                    - ('0' & unsigned(ghost_x_i(10*k+9 downto 10*k)));
+                dx := wrap_offset(x,
+                    unsigned(ghost_x_i(10*k+9 downto 10*k)));
                 dy := ('0' & y)
                     - ('0' & unsigned(ghost_y_i(10*k+9 downto 10*k)));
                 s1_gh_lx(k) <= dx(4 downto 0);
@@ -456,7 +554,8 @@ begin
             else
                 s1_txt <= '0';
             end if;
-            s1_char <= to_unsigned(hud_char(cell, state_i, score_i), 5);
+            s1_char <= to_unsigned(hud_char(cell, state_i, score_i,
+                                             invincible_i), 5);
             s1_grow <= hy(3 downto 1);
             s1_gcol <= x(3 downto 1);
             if (cell <= 10) then
@@ -472,6 +571,13 @@ begin
                 s1_icon <= '1';
             else
                 s1_icon <= '0';
+            end if;
+
+            if (cherry_i = '1') and (col = CHERRY_COL) and
+               (row = CHERRY_ROW) then
+                s1_cherry_in <= '1';
+            else
+                s1_cherry_in <= '0';
             end if;
         end if;
     end process;
@@ -505,6 +611,8 @@ begin
             s2_icon_r2  <= (others => '0');
             s2_icon_f   <= (others => '0');
             s2_icon_s   <= (others => '0');
+            s2_power    <= '0';
+            s2_cherry   <= (others => '0');
         elsif rising_edge(clock_i) then
             s2_vid <= s1_vid;
             s2_hs  <= s1_hs;
@@ -531,12 +639,16 @@ begin
                 s2_wall <= "00";
             end if;
 
-            if (s1_pel_ok = '1') and (lx >= 13) and (lx <= 18) and
-               (ly >= 13) and (ly <= 18) and
+            s2_pellet <= '0';
+            s2_power  <= '0';
+            if (s1_pel_ok = '1') and
                (pellets_i(to_integer(s1_pel_idx)) = '1') then
-                s2_pellet <= '1';
-            else
-                s2_pellet <= '0';
+                if (s1_pow = '1') then
+                    s2_power <= '1';
+                elsif (lx >= 13) and (lx <= 18) and
+                      (ly >= 13) and (ly <= 18) then
+                    s2_pellet <= '1';
+                end if;
             end if;
 
             u  := center_offset(s1_pac_lx);
@@ -567,16 +679,30 @@ begin
             end if;
 
             for k in 0 to NUM_GHOSTS-1 loop
-                cls := GHOST_HI(to_integer(s1_gh_ly(k)))
-                               (to_integer(s1_gh_lx(k)))
-                     & GHOST_LO(to_integer(s1_gh_ly(k)))
-                               (to_integer(s1_gh_lx(k)));
+                if (frame_cnt(2) = '0') then
+                    cls := GHOST_HI(to_integer(s1_gh_ly(k)))
+                                   (to_integer(s1_gh_lx(k)))
+                         & GHOST_LO(to_integer(s1_gh_ly(k)))
+                                   (to_integer(s1_gh_lx(k)));
+                else
+                    cls := GHOST2_HI(to_integer(s1_gh_ly(k)))
+                                    (to_integer(s1_gh_lx(k)))
+                         & GHOST2_LO(to_integer(s1_gh_ly(k)))
+                                    (to_integer(s1_gh_lx(k)));
+                end if;
                 if (s1_gh_in(k) = '1') then
                     s2_gh_cls(k) <= cls;
                 else
                     s2_gh_cls(k) <= "00";
                 end if;
             end loop;
+
+            if (s1_cherry_in = '1') then
+                s2_cherry <= CHERRY_HI(to_integer(ly))(to_integer(lx))
+                           & CHERRY_LO(to_integer(ly))(to_integer(lx));
+            else
+                s2_cherry <= "00";
+            end if;
 
             s2_txt     <= s1_txt;
             s2_font    <= FONT_ROM(to_integer(s1_char & s1_grow));
@@ -611,6 +737,8 @@ begin
             s3_txt     <= '0';
             s3_txt_cls <= (others => '0');
             s3_icon    <= '0';
+            s3_power   <= '0';
+            s3_cherry  <= (others => '0');
         elsif rising_edge(clock_i) then
             s3_vid    <= s2_vid;
             s3_hs     <= s2_hs;
@@ -660,10 +788,18 @@ begin
             else
                 s3_icon <= '0';
             end if;
+
+            if (s2_power = '1') and (s2_icon_r2 <= R2_POWER) then
+                s3_power <= '1';
+            else
+                s3_power <= '0';
+            end if;
+            s3_cherry <= s2_cherry;
         end if;
     end process;
 
     process(clock_i, reset_i)
+        variable gm: std_logic_vector(1 downto 0);
     begin
         if (reset_i = '1') then
             out_color <= C_BLACK;
@@ -687,15 +823,42 @@ begin
                     out_color <= C_BLACK;
                 end if;
             elsif (s3_gh_cls /= "00") then
-                case s3_gh_cls is
-                    when "01"   =>
-                        out_color <= GHOST_COLOR(to_integer(s3_gh_id));
-                    when "10"   => out_color <= C_EYE;
-                    when others => out_color <= C_PUPIL;
-                end case;
+                gm := GM_NORMAL;
+                for k in 0 to NUM_GHOSTS-1 loop
+                    if (s3_gh_id = k) then
+                        gm := ghost_mode_i(2*k+1 downto 2*k);
+                    end if;
+                end loop;
+                if (gm = GM_FRIGHT) then
+                    -- flash blue / white the whole frightened time
+                    if (s3_gh_cls /= "01") then
+                        out_color <= C_FRIGHT_FACE;
+                    elsif (frame_cnt(3) = '0') then
+                        out_color <= C_FRIGHT;
+                    else
+                        out_color <= C_EATEN;
+                    end if;
+                else
+                    case s3_gh_cls is
+                        when "01" =>
+                            if (gm = GM_EATEN) then
+                                out_color <= C_EATEN;
+                            else
+                                out_color <= GHOST_COLOR(to_integer(s3_gh_id));
+                            end if;
+                        when "10"   => out_color <= C_EYE;
+                        when others => out_color <= C_PUPIL;
+                    end case;
+                end if;
             elsif (s3_pac = '1') then
                 out_color <= C_PAC;
-            elsif (s3_pellet = '1') then
+            elsif (s3_cherry /= "00") then
+                case s3_cherry is
+                    when "01"   => out_color <= C_CHERRY;
+                    when "10"   => out_color <= C_STEM;
+                    when others => out_color <= C_EYE;
+                end case;
+            elsif (s3_pellet = '1') or (s3_power = '1') then
                 out_color <= C_PELLET;
             elsif (s3_wall = "10") then
                 out_color <= C_WALL_LINE;

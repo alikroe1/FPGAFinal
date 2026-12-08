@@ -20,6 +20,8 @@
 --       telling the whole team.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std
 -- Revision:
+-- Revision 0.05 - renderer component: maze_i/ghost_mode_i/cherry_i/
+--                 invincible_i ports (Task 6)
 -- Revision 0.04 - ghost component: power_i/fright_i/eaten_i/rand_i/
 --                 mode_o ports (frightened and eaten modes, Task 5)
 -- Revision 0.03 - Four mazes (MAZES), tunnel row with wrapping
@@ -264,6 +266,10 @@ package pacman_pkg is
             score_i:    in  std_logic_vector(15 downto 0); -- 4 BCD
             lives_i:    in  std_logic_vector(1 downto 0);
             state_i:    in  std_logic_vector(2 downto 0);
+            maze_i:       in  std_logic_vector(1 downto 0);
+            ghost_mode_i: in  std_logic_vector(2*NUM_GHOSTS-1 downto 0);
+            cherry_i:     in  std_logic;
+            invincible_i: in  std_logic;
             -- to the VGA connector (all aligned, registered)
             red_o:      out std_logic_vector(3 downto 0);
             green_o:    out std_logic_vector(3 downto 0);

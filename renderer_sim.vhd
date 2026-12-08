@@ -16,6 +16,9 @@
 --     frame 2: state GAMEOVER, lives "10" -> frame_gameover.ppm
 --     frame 3: state WIN,      lives "00", Pac-Man moved 8 px right
 --              and facing up (half-open mouth) -> frame_win.ppm
+--     frame 4: PLAYING in maze 1, cherry, INV, ghost 0 frightened,
+--              ghost 1 eaten, ghost 2 across the tunnel -> frame_play.ppm,
+--              with pixel checks
 --   (inputs change on frame_tick, like the real game logic does).
 --   The beam position from vga_sync is delayed by LATENCY clocks in
 --   the test bench so each output sample is matched to its pixel.
@@ -24,6 +27,7 @@
 -- Dependencies:   pacman_pkg, vga_sync, renderer
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Frame 4 and pixel checks for the new features
 -- Additional Comments:
 --   Files are written to the directory the simulator runs in.
 --   Convert to PNG with sim/video/ppm2png.py.
@@ -64,6 +68,11 @@ architecture arch of renderer_sim is
     signal score:      std_logic_vector(15 downto 0);
     signal lives:      std_logic_vector(1 downto 0);
     signal state:      std_logic_vector(2 downto 0);
+    signal maze:       std_logic_vector(1 downto 0) := "00";
+    signal ghost_mode: std_logic_vector(2*NUM_GHOSTS-1 downto 0)
+                       := (others => '0');
+    signal cherry:     std_logic := '0';
+    signal invincible: std_logic := '0';
 
     -- renderer outputs
     signal red:        std_logic_vector(3 downto 0);
@@ -109,6 +118,10 @@ begin
             score_i    => score,
             lives_i    => lives,
             state_i    => state,
+            maze_i       => maze,
+            ghost_mode_i => ghost_mode,
+            cherry_i     => cherry,
+            invincible_i => invincible,
             red_o      => red,
             green_o    => green,
             blue_o     => blue,
@@ -176,6 +189,19 @@ begin
         lives   <= "00";
         pac_x   <= std_logic_vector(to_unsigned(9*32+8, 10));
         pac_dir <= DIR_UP;
+
+        wait until rising_edge(clock) and frame_tick = '1';
+        -- frame 4 is PLAYING in maze 1 with the new features
+        state      <= ST_PLAYING;
+        maze       <= "01";
+        pellets    <= MAZE_PELLETS(1);
+        pac_x      <= px(9);
+        pac_dir    <= DIR_LEFT;
+        cherry     <= '1';
+        invincible <= '1';
+        ghost_mode <= GM_NORMAL & GM_NORMAL & GM_EATEN & GM_FRIGHT;
+        ghost_x(29 downto 20) <= std_logic_vector(to_unsigned(630, 10));
+        ghost_y(29 downto 20) <= px(8);   -- tunnel row of maze 1
         wait;
     end process;
 
@@ -191,8 +217,21 @@ begin
         variable writing:     boolean := false;
         variable errors:      natural := 0;
         variable pixels:      natural := 0;
+        variable rgb:         std_logic_vector(11 downto 0);
+        variable inv_px:      natural := 0;
         file     ofile:       text;
         variable oline:       line;
+
+        procedure expect(x, y: natural; c1, c2: std_logic_vector(11 downto 0);
+                         msg: string) is
+        begin
+            if (dx = x) and (dy = y) and (rgb /= c1) and (rgb /= c2) then
+                errors := errors+1;
+                report msg & ": pixel (" & integer'image(x) & "," &
+                    integer'image(y) & ") = " & to_hstring(rgb)
+                    severity error;
+            end if;
+        end procedure;
     begin
         wait until reset = '0';
         loop
@@ -227,6 +266,19 @@ begin
                     & integer'image(dx) & "," & integer'image(dy) & ")"
                     severity error;
             end if;
+            rgb := red & green & blue;
+            if (frame_no = 4) and (hvid(LATENCY) = '1') then
+                expect(5,   272, x"0FF", x"0FF", "ghost 2 left half (tunnel)");
+                expect(634, 272, x"0FF", x"0FF", "ghost 2 right half (tunnel)");
+                expect(335, 244, x"FFF", x"FFF", "eaten ghost 1 not white");
+                expect(303, 244, x"22F", x"FFF", "frightened ghost 0 colour");
+                expect(330, 408, x"F00", x"F00", "cherry");
+                expect(48,  80,  x"FCA", x"FCA", "power pellet");
+                if (dy >= 8) and (dy < 24) and (dx >= 192) and (dx < 240) and
+                   (rgb /= x"000") then
+                    inv_px := inv_px + 1;
+                end if;
+            end if;
 
             -- start of a frame: open the file for frames 1 and 2
             if (hvid(LATENCY) = '1') and (dx = 0) and (dy = 0) then
@@ -239,6 +291,9 @@ begin
                     writing := true;
                 elsif (frame_no = 3) then
                     file_open(ofile, "frame_win.ppm", write_mode);
+                    writing := true;
+                elsif (frame_no = 4) then
+                    file_open(ofile, "frame_play.ppm", write_mode);
                     writing := true;
                 end if;
                 if (writing) then
@@ -270,13 +325,18 @@ begin
                     end if;
                 end if;
             end if;
-            exit when (frame_no = 3) and (not writing);
+            exit when (frame_no = 4) and (not writing);
         end loop;
 
-        assert pixels = 3*SCREEN_W*SCREEN_H
+        if (inv_px = 0) then
+            errors := errors+1;
+            report "INV not drawn in the HUD" severity error;
+        end if;
+
+        assert pixels = 4*SCREEN_W*SCREEN_H
             report "wrong number of pixels written: "
                 & integer'image(pixels) severity error;
-        if (errors = 0) and (pixels = 3*SCREEN_W*SCREEN_H) then
+        if (errors = 0) and (pixels = 4*SCREEN_W*SCREEN_H) then
             report "renderer_sim: PASS" severity note;
         else
             report "renderer_sim: FAIL, " & integer'image(errors)
