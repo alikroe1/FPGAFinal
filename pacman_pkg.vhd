@@ -20,6 +20,8 @@
 --       telling the whole team.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std
 -- Revision:
+-- Revision 0.06 - art_rom component; renderer ART_BRAM generic
+--                 (Task 7, full-screen pictures)
 -- Revision 0.05 - renderer component: maze_i/ghost_mode_i/cherry_i/
 --                 invincible_i ports (Task 6)
 -- Revision 0.04 - ghost component: power_i/fright_i/eaten_i/rand_i/
@@ -247,6 +249,9 @@ package pacman_pkg is
     end component;
 
     component renderer
+        generic(
+            ART_BRAM: std_logic_vector(NUM_ART-1 downto 0) := (others => '0')
+        );
         port(
             clock_i:    in  std_logic;
             reset_i:    in  std_logic;
@@ -276,6 +281,18 @@ package pacman_pkg is
             blue_o:     out std_logic_vector(3 downto 0);
             hsync_o:    out std_logic;
             vsync_o:    out std_logic
+        );
+    end component;
+
+    component art_rom
+        generic(
+            IMAGE:    natural := 0;      -- 0 title, 1 win, 2 game over
+            USE_BRAM: boolean := false   -- true = block RAM
+        );
+        port(
+            clock_i: in  std_logic;
+            addr_i:  in  std_logic_vector(16 downto 0); -- row*320+col
+            data_o:  out std_logic_vector(1 downto 0)   -- 1 clock later
         );
     end component;
 

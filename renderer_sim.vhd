@@ -19,15 +19,18 @@
 --     frame 4: PLAYING in maze 1, cherry, INV, ghost 0 frightened,
 --              ghost 1 eaten, ghost 2 across the tunnel -> frame_play.ppm,
 --              with pixel checks
+--     frames 2 and 3 (GAME OVER, WIN) and 5 (TITLE): every pixel below
+--     the HUD must equal the art_pkg picture
 --   (inputs change on frame_tick, like the real game logic does).
 --   The beam position from vga_sync is delayed by LATENCY clocks in
 --   the test bench so each output sample is matched to its pixel.
 --   Assertions check that hsync_o/vsync_o equal the delayed vga_sync
 --   syncs (proves the latency) and that RGB is 0 during blanking.
--- Dependencies:   pacman_pkg, vga_sync, renderer
+-- Dependencies:   pacman_pkg, art_pkg, vga_sync, renderer
 -- Revision:
--- Revision 0.01 - File Created
+-- Revision 0.03 - Full-screen picture checks, frame 5 TITLE
 -- Revision 0.02 - Frame 4 and pixel checks for the new features
+-- Revision 0.01 - File Created
 -- Additional Comments:
 --   Files are written to the directory the simulator runs in.
 --   Convert to PNG with sim/video/ppm2png.py.
@@ -37,6 +40,7 @@ use std.textio.all;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
 use work.pacman_pkg.all;
+use work.art_pkg.all;
 
 entity renderer_sim is
 end renderer_sim;
@@ -202,6 +206,9 @@ begin
         ghost_mode <= GM_NORMAL & GM_NORMAL & GM_EATEN & GM_FRIGHT;
         ghost_x(29 downto 20) <= std_logic_vector(to_unsigned(630, 10));
         ghost_y(29 downto 20) <= px(8);   -- tunnel row of maze 1
+
+        wait until rising_edge(clock) and frame_tick = '1';
+        state <= ST_TITLE;               -- frame 5
         wait;
     end process;
 
@@ -219,6 +226,8 @@ begin
         variable pixels:      natural := 0;
         variable rgb:         std_logic_vector(11 downto 0);
         variable inv_px:      natural := 0;
+        variable art_bad:     natural := 0;
+        variable img:         integer;
         file     ofile:       text;
         variable oline:       line;
 
@@ -284,6 +293,28 @@ begin
                 end if;
             end if;
 
+            if (frame_no = 2) then
+                img := 2;
+            elsif (frame_no = 3) then
+                img := 1;
+            elsif (frame_no = 5) then
+                img := 0;
+            else
+                img := -1;
+            end if;
+            if (img >= 0) and (hvid(LATENCY) = '1') and (dy >= TILE_SIZE) then
+                if (unsigned(rgb) /= ART_PALETTE(img)(to_integer(unsigned(
+                        ART_ROWS(img)((dy-TILE_SIZE)/2)
+                                (2*(dx/2)+1 downto 2*(dx/2)))))) then
+                    if (art_bad = 0) then
+                        report "picture " & integer'image(img) &
+                            " wrong at (" & integer'image(dx) & "," &
+                            integer'image(dy) & ")" severity error;
+                    end if;
+                    art_bad := art_bad + 1;
+                end if;
+            end if;
+
             -- start of a frame: open the file for frames 1 and 2
             if (hvid(LATENCY) = '1') and (dx = 0) and (dy = 0) then
                 frame_no := frame_no+1;
@@ -298,6 +329,9 @@ begin
                     writing := true;
                 elsif (frame_no = 4) then
                     file_open(ofile, "frame_play.ppm", write_mode);
+                    writing := true;
+                elsif (frame_no = 5) then
+                    file_open(ofile, "frame_title.ppm", write_mode);
                     writing := true;
                 end if;
                 if (writing) then
@@ -329,7 +363,7 @@ begin
                     end if;
                 end if;
             end if;
-            exit when (frame_no = 4) and (not writing);
+            exit when (frame_no = 5) and (not writing);
         end loop;
 
         if (inv_px = 0) then
@@ -337,10 +371,16 @@ begin
             report "INV not drawn in the HUD" severity error;
         end if;
 
-        assert pixels = 4*SCREEN_W*SCREEN_H
+        if (art_bad /= 0) then
+            errors := errors+1;
+            report integer'image(art_bad) & " picture pixels wrong"
+                severity error;
+        end if;
+
+        assert pixels = 5*SCREEN_W*SCREEN_H
             report "wrong number of pixels written: "
                 & integer'image(pixels) severity error;
-        if (errors = 0) and (pixels = 4*SCREEN_W*SCREEN_H) then
+        if (errors = 0) and (pixels = 5*SCREEN_W*SCREEN_H) then
             report "renderer_sim: PASS" severity note;
         else
             report "renderer_sim: FAIL, " & integer'image(errors)

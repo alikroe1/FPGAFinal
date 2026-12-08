@@ -1,6 +1,8 @@
 # Compile order for xsim and synthesis (synthesis skips *_sim.vhd).
 # pacman_imp.vhd is added by synth.tcl only (it needs UNISIM).
 pacman_pkg.vhd
+art_pkg.vhd
+art_rom.vhd
 vga_sync.vhd
 renderer.vhd
 btn_debounce.vhd

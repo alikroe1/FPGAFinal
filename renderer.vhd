@@ -2,8 +2,12 @@ library IEEE;
 use IEEE.std_logic_1164.all;
 use IEEE.numeric_std.all;
 use work.pacman_pkg.all;
+use work.art_pkg.all;
 
 entity renderer is
+    generic(
+        ART_BRAM: std_logic_vector(NUM_ART-1 downto 0) := (others => '0')
+    );
     port(
         clock_i:    in  std_logic;
         reset_i:    in  std_logic;
@@ -413,6 +417,16 @@ architecture arch of renderer is
     signal out_hs:      std_logic;
     signal out_vs:      std_logic;
 
+    type art_px_t is array (0 to NUM_ART-1) of std_logic_vector(1 downto 0);
+    signal art_addr:   std_logic_vector(16 downto 0);
+    signal art_px:     art_px_t;            -- valid with the s1 signals
+    signal s2_art_on:  std_logic;
+    signal s2_art_sel: unsigned(1 downto 0);
+    signal s2_art_px:  std_logic_vector(1 downto 0);
+    signal s3_art_on:  std_logic;
+    signal s3_art_sel: unsigned(1 downto 0);
+    signal s3_art_px:  std_logic_vector(1 downto 0);
+
     function center_offset(d: unsigned(4 downto 0)) return signed is
     begin
         return signed('0' & d & '1') - 32;
@@ -441,6 +455,35 @@ architecture arch of renderer is
     end wrap_offset;
 
 begin
+
+    -- picture address: 2x2 screen pixels per picture pixel, rows 32..479
+    process(pixel_x_i, pixel_y_i)
+        variable x, y, ar, ac: unsigned(16 downto 0);
+    begin
+        x  := resize(unsigned(pixel_x_i), 17);
+        y  := resize(unsigned(pixel_y_i), 17);
+        ar := shift_right(y - TILE_SIZE, 1);
+        ac := shift_right(x, 1);
+        if (y >= TILE_SIZE) and (y < SCREEN_H) and (x < SCREEN_W) then
+            art_addr <= std_logic_vector(shift_left(ar, 8) +
+                                         shift_left(ar, 6) + ac);
+        else
+            art_addr <= (others => '0');
+        end if;
+    end process;
+
+    g_art: for i in 0 to NUM_ART-1 generate
+        u_art: art_rom
+            generic map(
+                IMAGE    => i,
+                USE_BRAM => (ART_BRAM(i) = '1')
+            )
+            port map(
+                clock_i => clock_i,
+                addr_i  => art_addr,
+                data_o  => art_px(i)
+            );
+    end generate;
 
     process(clock_i, reset_i)
     begin
@@ -613,6 +656,9 @@ begin
             s2_icon_s   <= (others => '0');
             s2_power    <= '0';
             s2_cherry   <= (others => '0');
+            s2_art_on   <= '0';
+            s2_art_sel  <= (others => '0');
+            s2_art_px   <= (others => '0');
         elsif rising_edge(clock_i) then
             s2_vid <= s1_vid;
             s2_hs  <= s1_hs;
@@ -716,6 +762,22 @@ begin
             s2_icon_r2 <= unsigned(r2(10 downto 0));
             s2_icon_f  <= -u;
             s2_icon_s  <= magnitude(v);
+
+            s2_art_on <= '1';
+            if (state_i = ST_TITLE) then
+                s2_art_sel <= "00";
+                s2_art_px  <= art_px(0);
+            elsif (state_i = ST_WIN) then
+                s2_art_sel <= "01";
+                s2_art_px  <= art_px(1);
+            elsif (state_i = ST_GAMEOVER) then
+                s2_art_sel <= "10";
+                s2_art_px  <= art_px(2);
+            else
+                s2_art_on  <= '0';
+                s2_art_sel <= "00";
+                s2_art_px  <= "00";
+            end if;
         end if;
     end process;
 
@@ -739,6 +801,9 @@ begin
             s3_icon    <= '0';
             s3_power   <= '0';
             s3_cherry  <= (others => '0');
+            s3_art_on  <= '0';
+            s3_art_sel <= (others => '0');
+            s3_art_px  <= (others => '0');
         elsif rising_edge(clock_i) then
             s3_vid    <= s2_vid;
             s3_hs     <= s2_hs;
@@ -795,6 +860,9 @@ begin
                 s3_power <= '0';
             end if;
             s3_cherry <= s2_cherry;
+            s3_art_on  <= s2_art_on;
+            s3_art_sel <= s2_art_sel;
+            s3_art_px  <= s2_art_px;
         end if;
     end process;
 
@@ -822,6 +890,9 @@ begin
                 else
                     out_color <= C_BLACK;
                 end if;
+            elsif (s3_art_on = '1') then
+                out_color <= ART_PALETTE(to_integer(s3_art_sel))
+                                        (to_integer(unsigned(s3_art_px)));
             elsif (s3_gh_cls /= "00") then
                 gm := GM_NORMAL;
                 for k in 0 to NUM_GHOSTS-1 loop
