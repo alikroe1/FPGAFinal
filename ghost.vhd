@@ -31,6 +31,17 @@
 --   The target is recomputed every clock into a register (signed tile
 --   coordinates, because it can be off the map or negative).
 --
+--   Modes (mode_o, GM_* in pacman_pkg):
+--     GM_NORMAL  the targets above.
+--     GM_FRIGHT  set by power_i (unless eaten), with a forced reversal.
+--                Target = a random tile from rand_i (lfsr16, Lecture 9),
+--                rotated by 4*PERSONALITY so the ghosts differ.  Moves
+--                2 px every other tick.  Back to normal when fright_i
+--                is '0'.
+--     GM_EATEN   set by eaten_i.  Target = own start tile, 2 px every
+--                tick; back to normal on reaching the start tile.
+--   respawn_i puts every ghost back to GM_NORMAL.
+--
 --   At aligned positions the ghost takes the open neighbor tile with
 --   the smallest straight-line distance to the target, compared as
 --   dx*dx+dy*dy (no square root needed; multiplication from L5).  It
@@ -39,6 +50,7 @@
 --   no random numbers are used.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, pacman_pkg
 -- Revision:
+-- Revision 0.05 - Frightened and eaten modes, rand_i, mode_o
 -- Revision 0.04 - maze_i (four mazes); tunnel: x wraps at the screen
 --                 edge and neighbour distances use column -1 / 20
 --                 across the tunnel
@@ -73,10 +85,15 @@ entity ghost is
         pac_y_i:   in  std_logic_vector(9 downto 0); -- Pac-Man y
         pac_dir_i: in  std_logic_vector(1 downto 0); -- Pac-Man dir
         scatter_i: in  std_logic;                    -- '1' = scatter
+        power_i:   in  std_logic;                     -- power pellet eaten
+        fright_i:  in  std_logic;                     -- frightened time
+        eaten_i:   in  std_logic;                     -- this ghost eaten
+        rand_i:    in  std_logic_vector(15 downto 0); -- lfsr16 value
         blinky_x_i: in std_logic_vector(9 downto 0); -- ghost 0 x ( you need blinky as a seperate input b/c inky )
         blinky_y_i: in std_logic_vector(9 downto 0); -- ghost 0 y
         ghost_x_o: out std_logic_vector(9 downto 0); -- ghost x
-        ghost_y_o: out std_logic_vector(9 downto 0)  -- ghost y
+        ghost_y_o: out std_logic_vector(9 downto 0); -- ghost y
+        mode_o:    out std_logic_vector(1 downto 0)  -- GM_* mode
     );
 end ghost;
 
@@ -119,6 +136,7 @@ architecture arch of ghost is
     signal tgt_row:  signed(7 downto 0) := (others => '0');
     signal scat_d:   std_logic := '1';     -- scatter_i one clock ago
     signal rev_pend: std_logic := '0';     -- reverse on next move
+    signal mode:     std_logic_vector(1 downto 0) := GM_NORMAL;
     signal new_dir:  unsigned(1 downto 0);  -- decision (combinational)
     signal aligned:  std_logic;             -- x and y on a tile corner
 
@@ -155,6 +173,7 @@ begin
         variable n:        natural range 0 to 4; -- how many tiles ahead to look
         variable dc, dr:   signed(8 downto 0); -- clyde to packman difference, 9 bits for edge case
         variable d2:       unsigned(13 downto 0); -- clyde's squared difference
+        variable rnd:      unsigned(15 downto 0);
     begin
         if (reset_i = '1') then -- reset, clear the targt
             tgt_col <= (others => '0');
@@ -180,7 +199,14 @@ begin
                 when others => ar := pr + n;   -- down
             end case;
 
-            if (scatter_i = '1') then -- scatter mode, everyone goes to corner
+            if (mode = GM_EATEN) then -- go home to the start tile
+                tgt_col <= to_signed(START_COL, 8);
+                tgt_row <= to_signed(START_ROW, 8);
+            elsif (mode = GM_FRIGHT) then -- random tile from the LFSR
+                rnd := rotate_left(unsigned(rand_i), 4*PERSONALITY);
+                tgt_col <= signed(resize(rnd(4 downto 0), 8));
+                tgt_row <= signed(resize(rnd(8 downto 5), 8));
+            elsif (scatter_i = '1') then -- scatter mode, everyone goes to corner
                 tgt_col <= CORNER_COL;
                 tgt_row <= CORNER_ROW;
             elsif (PERSONALITY = 0) or (PERSONALITY = 1) then -- blinky or pinky are just chasing the person, so after the ac/r
@@ -289,6 +315,7 @@ begin
         variable move_dir: unsigned(1 downto 0);
         variable back:     unsigned(1 downto 0);
         variable back_ok:  boolean;
+        variable go:       boolean;
     begin
         if (reset_i = '1') then
             x        <= START_X;
@@ -297,6 +324,7 @@ begin
             tick_cnt <= (others => '0');
             scat_d   <= '1';
             rev_pend <= '0';
+            mode     <= GM_NORMAL;
         elsif rising_edge(clock_i) then
             scat_d <= scatter_i;
             if (respawn_i = '1') then
@@ -305,16 +333,36 @@ begin
                 dir      <= D_UP;
                 tick_cnt <= (others => '0');
                 rev_pend <= '0';
+                mode     <= GM_NORMAL;
             else
-                -- Mode switch (edge detection, L3): reverse next move
-                if (scatter_i /= scat_d) then
+                -- Mode switch or frightened start (edge detection, L3):
+                -- reverse on the next move
+                if (scatter_i /= scat_d) or
+                   ((power_i = '1') and (mode /= GM_EATEN)) then
                     rev_pend <= '1';
+                end if;
+                if (eaten_i = '1') then
+                    mode <= GM_EATEN;
+                elsif (power_i = '1') and (mode /= GM_EATEN) then
+                    mode <= GM_FRIGHT;
+                elsif (mode = GM_FRIGHT) and (fright_i = '0') then
+                    mode <= GM_NORMAL;
+                elsif (mode = GM_EATEN) and (x = START_X) and
+                      (y = START_Y) then
+                    mode <= GM_NORMAL;
                 end if;
             end if;
             if (respawn_i = '0') and (tick_i = '1') and
                (enable_i = '1') then
                 tick_cnt <= tick_cnt + 1;      -- 0,1,2,3,0,...
-                if (tick_cnt /= 3) then        -- skip every 4th tick
+                if (mode = GM_EATEN) then      -- every tick
+                    go := true;
+                elsif (mode = GM_FRIGHT) then  -- every other tick
+                    go := (tick_cnt(0) = '0');
+                else                           -- skip every 4th tick
+                    go := (tick_cnt /= 3);
+                end if;
+                if go then
                     -- Can we turn around?  Always between tiles (we
                     -- came from there); at a tile center only if the
                     -- tile behind is open.
@@ -359,5 +407,6 @@ begin
 
     ghost_x_o <= std_logic_vector(x);
     ghost_y_o <= std_logic_vector(y);
+    mode_o    <= mode;
 
 end arch;

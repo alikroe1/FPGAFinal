@@ -35,6 +35,8 @@
 --   an animation.
 -- Dependencies:   pacman_pkg, pacman_ctrl, ghost, game_state
 -- Revision:
+-- Revision 0.03 - lfsr16 instance (rand); ghost_mode wired from the
+--                 real ghosts' mode_o (power_i/fright_i/eaten_i/rand_i)
 -- Revision 0.02 - game_state ghost_mode_i/maze_o/power_o/fright_o/
 --                 eaten_o/cherry_o/invincible_o ports wired (ghost_mode
 --                 tied to GM_NORMAL until Task 5)
@@ -86,6 +88,7 @@ architecture arch of game_logic_sim is
     signal eaten:        std_logic_vector(NUM_GHOSTS-1 downto 0);
     signal cherry:       std_logic;
     signal invincible:   std_logic;
+    signal rand:         std_logic_vector(15 downto 0);
 
     signal done:         boolean := false;
 
@@ -142,8 +145,6 @@ architecture arch of game_logic_sim is
     end function;
 
 begin
-    ghost_mode <= (others => '0');  -- replaced in Task 5
-
     -- clock and reset (Lecture 10 style)
     process
     begin
@@ -192,6 +193,10 @@ begin
             left_i => btn_left, right_i => btn_right,
             pac_x_o => pac_x, pac_y_o => pac_y, pac_dir_o => pac_dir);
 
+    u_rand: lfsr16
+        port map(clock_i => clock, reset_i => reset, enable_i => '1',
+                 value_o => rand);
+
     g_ghost: for k in 0 to NUM_GHOSTS-1 generate
         u_ghost: ghost
             generic map(
@@ -204,10 +209,13 @@ begin
                 pac_x_i => pac_x, pac_y_i => pac_y,
                 pac_dir_i => pac_dir,
                 scatter_i => scatter,
+                power_i => power, fright_i => fright, eaten_i => eaten(k),
+                rand_i => rand,
                 blinky_x_i => ghost_x(9 downto 0),
                 blinky_y_i => ghost_y(9 downto 0),
                 ghost_x_o => ghost_x(10*k+9 downto 10*k),
-                ghost_y_o => ghost_y(10*k+9 downto 10*k));
+                ghost_y_o => ghost_y(10*k+9 downto 10*k),
+                mode_o => ghost_mode(2*k+1 downto 2*k));
     end generate;
 
     u_game: game_state

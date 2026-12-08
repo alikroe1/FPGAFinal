@@ -41,6 +41,8 @@
 --   Pac-Man (for information only).
 -- Dependencies:   pacman_pkg, ghost
 -- Revision:
+-- Revision 0.05 - New mode ports tied off (modes are tested in
+--                 ghost_modes_sim)
 -- Revision 0.04 - maze_i port; wall_at, step check and heat map wrap at
 --                 the tunnel
 -- Revision 0.03 - Scatter mode: corner targets, reversal on switch
@@ -213,10 +215,12 @@ begin
                 pac_y_i   => pac_y,
                 pac_dir_i => pac_dir,
                 scatter_i => scatter,
+                power_i => '0', fright_i => '0', eaten_i => '0',
+                rand_i => (others => '0'),
                 blinky_x_i => ghost_x(9 downto 0),
                 blinky_y_i => ghost_y(9 downto 0),
                 ghost_x_o => ghost_x(10*k+9 downto 10*k),
-                ghost_y_o => ghost_y(10*k+9 downto 10*k)
+                ghost_y_o => ghost_y(10*k+9 downto 10*k), mode_o => open
             );
     end generate;
 

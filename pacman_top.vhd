@@ -58,9 +58,9 @@ architecture arch of pacman_top is
     signal eaten:       std_logic_vector(NUM_GHOSTS-1 downto 0);
     signal cherry:      std_logic;
     signal invincible:  std_logic;
+    signal rand:        std_logic_vector(15 downto 0);
 
 begin
-    ghost_mode <= (others => '0');  -- replaced in Task 5
     u_dirbtn: btn_debounce
         generic map(
             NBTN     => 4,
@@ -121,7 +121,16 @@ begin
             pac_dir_o => pac_dir
         );
 
- 
+
+    -- random numbers for frightened ghosts (lfsr16, Lecture 9)
+    u_rand: lfsr16
+        port map(
+            clock_i  => clock_i,
+            reset_i  => reset_i,
+            enable_i => '1',
+            value_o  => rand
+        );
+
     g_ghost: for k in 0 to NUM_GHOSTS-1 generate
         u_ghost: ghost
             generic map(
@@ -140,10 +149,15 @@ begin
                 pac_y_i   => pac_y,
                 pac_dir_i => pac_dir,
                 scatter_i => scatter,
+                power_i   => power,
+                fright_i  => fright,
+                eaten_i   => eaten(k),
+                rand_i    => rand,
                 blinky_x_i => ghost_x(9 downto 0),
                 blinky_y_i => ghost_y(9 downto 0),
                 ghost_x_o => ghost_x(10*k+9 downto 10*k),
-                ghost_y_o => ghost_y(10*k+9 downto 10*k)
+                ghost_y_o => ghost_y(10*k+9 downto 10*k),
+                mode_o    => ghost_mode(2*k+1 downto 2*k)
             );
     end generate;
 

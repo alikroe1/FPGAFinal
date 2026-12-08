@@ -20,6 +20,8 @@
 --       telling the whole team.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std
 -- Revision:
+-- Revision 0.04 - ghost component: power_i/fright_i/eaten_i/rand_i/
+--                 mode_o ports (frightened and eaten modes, Task 5)
 -- Revision 0.03 - Four mazes (MAZES), tunnel row with wrapping
 --                 tile_is_wall, wrap_add / wrap_sub, power pellets
 --                 ('o'), cherry tile ('C'), ST_TITLE, ghost modes,
@@ -339,10 +341,15 @@ package pacman_pkg is
             pac_y_i:    in  std_logic_vector(9 downto 0);
             pac_dir_i:  in  std_logic_vector(1 downto 0);
             scatter_i:  in  std_logic;  -- '1' = scatter mode
+            power_i:    in  std_logic;  -- 1 clock: power pellet eaten
+            fright_i:   in  std_logic;  -- '1' = frightened time running
+            eaten_i:    in  std_logic;  -- 1 clock: this ghost was eaten
+            rand_i:     in  std_logic_vector(15 downto 0); -- lfsr16
             blinky_x_i: in  std_logic_vector(9 downto 0); -- ghost 0
             blinky_y_i: in  std_logic_vector(9 downto 0);
             ghost_x_o:  out std_logic_vector(9 downto 0);
-            ghost_y_o:  out std_logic_vector(9 downto 0)
+            ghost_y_o:  out std_logic_vector(9 downto 0);
+            mode_o:     out std_logic_vector(1 downto 0)  -- GM_*
         );
     end component;
 
