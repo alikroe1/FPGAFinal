@@ -274,6 +274,10 @@ begin
                 expect(303, 244, x"22F", x"FFF", "frightened ghost 0 colour");
                 expect(330, 408, x"F00", x"F00", "cherry");
                 expect(48,  80,  x"FCA", x"FCA", "power pellet");
+                expect(43,  80,  x"FCA", x"FCA",
+                       "power pellet dot (tile 1,2, off-centre)");
+                expect(75,  80,  x"000", x"000",
+                       "normal pellet tile (2,2) not a power dot");
                 if (dy >= 8) and (dy < 24) and (dx >= 192) and (dx < 240) and
                    (rgb /= x"000") then
                     inv_px := inv_px + 1;
