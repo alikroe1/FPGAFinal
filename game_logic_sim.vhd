@@ -35,6 +35,9 @@
 --   an animation.
 -- Dependencies:   pacman_pkg, pacman_ctrl, ghost, game_state
 -- Revision:
+-- Revision 0.04 - New ports and lfsr16; tunnel-aware helpers; score
+--                 invariant (pellets, power pellets, ghosts, cherries);
+--                 restart rules for WIN (next maze) and GAME OVER (title)
 -- Revision 0.03 - lfsr16 instance (rand); ghost_mode wired from the
 --                 real ghosts' mode_o (power_i/fright_i/eaten_i/rand_i)
 -- Revision 0.02 - game_state ghost_mode_i/maze_o/power_o/fright_o/
@@ -94,11 +97,17 @@ architecture arch of game_logic_sim is
 
     -- helpers ----------------------------------------------------------
     function is_wall_int(c: integer; r: integer) return boolean is
+        variable cc: integer := c;
     begin
-        if (c < 0) or (r < 0) or (c >= MAP_COLS) or (r >= MAP_ROWS) then
+        if (cc = -1) then
+            cc := MAP_COLS-1;
+        elsif (cc = MAP_COLS) then
+            cc := 0;
+        end if;
+        if (cc < 0) or (r < 0) or (cc >= MAP_COLS) or (r >= MAP_ROWS) then
             return true;
         end if;
-        return WALL_ROM(r)(c) = '1';
+        return WALL_ROM(r)(cc) = '1';
     end function;
 
     function bcd_value(s: std_logic_vector(15 downto 0)) return natural is
@@ -132,6 +141,7 @@ architecture arch of game_logic_sim is
         elsif (s = ST_DYING)    then return "DYING";
         elsif (s = ST_WIN)      then return "WIN";
         elsif (s = ST_GAMEOVER) then return "GAMEOVER";
+        elsif (s = ST_TITLE)    then return "TITLE";
         else                         return "???";
         end if;
     end function;
@@ -291,7 +301,7 @@ begin
                     return first(cur);
                 end if;
                 for k in 0 to 3 loop
-                    nc := c + DC(k);
+                    nc := (c + DC(k) + MAP_COLS) mod MAP_COLS;
                     nr := r + DR(k);
                     if not is_wall_int(nc, nr) then
                         d := nr*MAP_COLS+nc;
@@ -359,11 +369,14 @@ begin
             writeline(trace, l);
 
             -- checks ----------------------------------------------------
-            if (sc /= 10*eaten) then
-                report "score " & integer'image(sc) & " /= 10 x eaten " &
-                       integer'image(eaten) severity error;
+            -- pellets give 10, power pellets 50, ghosts 200, cherries 100
+            if (sc mod 10 /= 0) or (sc < 10*eaten) or (sc < prev_sc) then
+                report "score " & integer'image(sc) & " not valid for " &
+                       integer'image(eaten) & " pellets (previous " &
+                       integer'image(prev_sc) & ")" severity error;
                 errors := errors+1;
             end if;
+            prev_sc := sc;
             if box_in_wall(px, py) then
                 report "Pac-Man inside a wall" severity error;
                 errors := errors+1;
@@ -391,7 +404,7 @@ begin
             end if;
             if ((px /= prev_px) or (py /= prev_py)) and
                (prev_state /= ST_PLAYING) and (state /= ST_PLAYING) and
-               (state /= ST_READY) then
+               (state /= ST_READY) and (state /= ST_TITLE) then
                 report "Pac-Man moved while not PLAYING" severity error;
                 errors := errors+1;
             end if;
@@ -414,14 +427,14 @@ begin
                     blocked(i) := 0;
                 end loop;
                 for k in 0 to NUM_GHOSTS-1 loop
-                    gc := (gx(ghost_x, k)+16)/32;
+                    gc := ((gx(ghost_x, k)+16)/32) mod MAP_COLS;
                     gr := (gx(ghost_y, k)+16)/32;
                     for j in -1 to 4 loop   -- the tile itself + 4 sides
                         if (j = -1) then
                             nc := gc;
                             nr := gr;
                         elsif (j < 4) then
-                            nc := gc + DC(j);
+                            nc := (gc + DC(j) + MAP_COLS) mod MAP_COLS;
                             nr := gr + DR(j);
                         else
                             next;
@@ -461,9 +474,23 @@ begin
         wait for 10*TICK_CLOCKS*PERIOD;
         press_start;
         wait for 3*TICK_CLOCKS*PERIOD;
-        if (state /= ST_READY) or (bcd_value(score) /= 0) or
-           (lives /= "11") or (pellets /= PELLET_INIT) then
-            report "restart did not reset the game" severity error;
+        if (state = ST_TITLE) then
+            if (bcd_value(score) /= 0) or (lives /= "11") or
+               (maze /= "00") or (pellets /= PELLET_INIT) then
+                report "GAME OVER + start did not reset the game"
+                    severity error;
+                errors := errors+1;
+            end if;
+        elsif (state = ST_READY) then
+            if (maze /= "01") or (pellets /= MAZE_PELLETS(1)) or
+               (bcd_value(score) /= sc) then
+                report "WIN + start did not load maze 1 with the score kept"
+                    severity error;
+                errors := errors+1;
+            end if;
+        else
+            report "restart gave state " & state_name(state)
+                severity error;
             errors := errors+1;
         end if;
         press_start;
