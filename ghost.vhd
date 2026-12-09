@@ -46,10 +46,13 @@
 --   the smallest straight-line distance to the target, compared as
 --   dx*dx+dy*dy (no square root needed; multiplication from L5).  It
 --   never reverses unless it is in a dead end.  Ties are broken in the
---   arcade order up, left, down, right.  The ghost is deterministic:
---   no random numbers are used.
+--   arcade order up, left, down, right.  Movement is otherwise
+--   deterministic; the only randomness is the frightened-mode target
+--   tile, taken from rand_i (lfsr16).
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std, pacman_pkg
 -- Revision:
+-- Revision 0.06 - Header: corrected the "no random numbers" claim,
+--                 since GM_FRIGHT uses rand_i
 -- Revision 0.05 - Frightened and eaten modes, rand_i, mode_o
 -- Revision 0.04 - maze_i (four mazes); tunnel: x wraps at the screen
 --                 edge and neighbour distances use column -1 / 20

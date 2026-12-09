@@ -24,7 +24,7 @@ Anne:
 
 Build and test (Windows, Vivado 2025.1):
 
-    powershell -File scripts/sim.ps1 pacman_pkg_sim game_state_sim ghost_sim ghost_modes_sim pacman_ctrl_sim renderer_sim game_logic_sim
+    powershell -File scripts/sim.ps1 pacman_pkg_sim game_state_sim ghost_sim ghost_modes_sim pacman_ctrl_sim renderer_sim game_logic_sim lfsr16_sim btn_debounce_sim vga_sync_sim
     powershell -File scripts/synth.ps1 [bit]
     python scripts/make_art.py [--stars N]   # regenerates art_pkg.vhd
 

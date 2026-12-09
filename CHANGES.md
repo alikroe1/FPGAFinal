@@ -6,8 +6,8 @@ Utilization: before 4,265 LUTs (20.50%); after 9,012 LUTs (43.33%), WNS +11.55 n
 
 | File | Responsible | Change | Lecture |
 |---|---|---|---|
-| pacman_pkg.vhd | whole team | Four mazes (`MAZES`), wall / pellet / power-pellet ROM sets indexed by maze, cherry tile, `tile_is_wall(maze,col,row)` with tunnel wrap, `wrap_add` / `wrap_sub`, `ST_TITLE`, ghost modes `GM_*`, timing constants, `NUM_ART`; new ports in the `game_state`, `pacman_ctrl`, `ghost`, `renderer` components; new `art_rom` component | L10 (packages for team projects), L4 (padding before compare) |
-| pacman_pkg_sim.vhd | whole team | New: checks every maze (frame, tunnel, fixed tiles, reachability, totals) and the helpers | L10 (test benches) |
+| pacman_pkg.vhd | whole team | Four mazes (`MAZES`), wall / pellet / power-pellet ROM sets indexed by maze, cherry tile, `tile_is_wall(maze,col,row)` with tunnel wrap, `wrap_add` / `wrap_sub`, `ST_TITLE`, ghost modes `GM_*`, timing constants, `NUM_ART`; new ports in the `game_state`, `pacman_ctrl`, `ghost`, `renderer` components; new `art_rom` component; maze 2 walls adjusted so eaten ghosts always reach home; pacman_pkg_sim checks homing for every maze | L10 (packages for team projects), L4 (padding before compare) |
+| pacman_pkg_sim.vhd | whole team | New: checks every maze (frame, tunnel, fixed tiles, reachability, totals) and the helpers; homing-convergence check that a GM_EATEN ghost reaches its start tile from every (tile, direction) state in every maze | L10 (test benches) |
 | game_state.vhd | Anne | Maze register; WIN + start = next maze with score and lives kept; GAME OVER + start = maze 0 and title; BCD adder with points (10 / 50 / 100 / 200); invincible toggle on BTN1 in PLAYING; frightened timer (power pellets) pausing the scatter timer; eating frightened ghosts; cherry timer; collision distance across the tunnel; ports `ghost_mode_i`, `maze_o`, `power_o`, `fright_o`, `eaten_o`, `cherry_o`, `invincible_o` | L4 (two-segment), L3/L7 (clock enables), L5 (no latches) |
 | game_state_sim.vhd | Anne | Tests 15-20 and updated tests 1, 3-4, 10-13 | L10 |
 | pacman_ctrl.vhd | Deva | `maze_i`; x wraps at the screen edge in the tunnel | L4 |
@@ -24,9 +24,11 @@ Utilization: before 4,265 LUTs (20.50%); after 9,012 LUTs (43.33%), WNS +11.55 n
 | game_logic_sim.vhd | whole team | New ports and lfsr16; tunnel-aware autopilot; score invariant; restart rules | L10 |
 | scripts/sim.ps1, synth.ps1, synth.tcl, sources.txt, make_art.py | Daniel | New: batch simulation, synthesis and picture generation | none |
 | pacman_imp.vhd, pacman.xdc, vga_sync.vhd, btn_debounce.vhd | Anne / Annabelle / Deva | Unchanged | none |
+| README.md | whole team | New: build/sim/synth instructions for the team | none |
+| .gitignore | whole team | New: ignores build/synthesis output | none |
 
 ## Notes for the team
 
 - `origin/deva-player-update` rewrites comments in btn_debounce.vhd and pacman_ctrl.vhd. This branch changes logic in pacman_ctrl.vhd, so merging both will conflict there; keep this branch's logic and Deva's comments.
-- Utilization: Lecture 1 suggests 20% of the FPGA per team member (80% for four). Daniel decided on 2026-12-09 to keep the design at about 43% LUTs instead of padding the pictures with extra detail. The pictures are the largest LUT users; `ART_BRAM` (renderer generic, also defaulted in the pacman_pkg component) moves any of them into block RAM, and `scripts/make_art.py --stars N` adds detail if more LUT use is ever wanted.
+- Utilization: Lecture 1 suggests 20% of the FPGA per team member (80% for four). Daniel decided on 2026-12-09 to keep the design at about 43% LUTs instead of padding the pictures with extra detail. The pictures are the largest LUT users; `ART_BRAM` (renderer generic, also defaulted in the pacman_pkg component) moves any of them into block RAM, and `scripts/make_art.py --stars N` adds detail if more LUT use is ever wanted. The block-RAM mode (`ART_BRAM="111"`) is verified in simulation (renderer_sim) but has not been synthesized.
 - Choices made during implementation (not in the approved design): points 10 / 50 / 100 / 200; WIN keeps score and lives; title screen = READY waiting for start; frightened 6 s; cherry at 30 and 80 pellets for 10 s; invincibility stays on until toggled; eaten ghosts are drawn with a white body but keep their eyes; the tunnel ghost test runs in scatter mode (a constant reset value is kept for the scatter edge detector).

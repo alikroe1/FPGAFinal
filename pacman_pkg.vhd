@@ -20,6 +20,10 @@
 --       telling the whole team.
 -- Dependencies:   IEEE.std_logic_1164, IEEE.numeric_std
 -- Revision:
+-- Revision 0.07 - maze 2: tiles (4,3), (15,3), (6,5), (13,5) made walls
+--                 so an EATEN ghost always reaches its home tile instead
+--                 of looping (pacman_pkg_sim homing-convergence check);
+--                 maze 2 pellet total changed from 130 to 126
 -- Revision 0.06 - art_rom component; renderer ART_BRAM generic
 --                 (Task 7, full-screen pictures)
 -- Revision 0.05 - renderer component: maze_i/ghost_mode_i/cherry_i/
@@ -110,9 +114,9 @@ package pacman_pkg is
             "                    ",
             "####################",
             "#o....#......#....o#",
-            "#.##.##.#..#.##.##.#",
+            "#.#####.#..#.#####.#",
             " .................. ",
-            "#.#.##.######.##.#.#",
+            "#.#.############.#.#",
             "#.#...#......#...#.#",
             "####.###.GG.###.####",
             "####.#..G..G..#.####",
@@ -160,7 +164,7 @@ package pacman_pkg is
     function count_tiles(txt: maze_txt_t; chars: string) return natural;
     constant MAZE_PELLETS:      tile_set_t;  -- '.' and 'o'
     constant MAZE_POWER:        tile_set_t;  -- 'o' only
-    constant MAZE_PELLET_TOTAL: nat_maze_t;  -- 124, 134, 130, 130
+    constant MAZE_PELLET_TOTAL: nat_maze_t;  -- 124, 134, 126, 130
     constant PELLET_INIT:       tile_bits_t; -- maze 0
     constant PELLET_TOTAL:      natural;     -- maze 0
 

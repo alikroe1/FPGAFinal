@@ -20,11 +20,14 @@
 --      they visit at least 8 different tiles in 600 ticks.
 --   T3 fright_i = '0' returns every frightened ghost to GM_NORMAL.
 --   T4 eaten: power_i then eaten_i(k): mode GM_EATEN, 40 moves in 40
---      ticks, power_i is ignored, and within 3000 clocks the ghost is
---      back on its start tile with GM_NORMAL.
+--      ticks, power_i is ignored, and within 3000 ticks (3000*
+--      TICK_EVERY clocks) the ghost is back on its start tile with
+--      GM_NORMAL.
 --   T5 respawn_i returns every ghost to GM_NORMAL.
 -- Dependencies:   pacman_pkg, ghost
 -- Revision:
+-- Revision 0.03 - Fixed T4 comment: the loop bound is 3000 ticks
+--                 (3000*TICK_EVERY clocks), not 3000 clocks
 -- Revision 0.02 - T2..T5 for frightened and eaten modes
 -- Revision 0.01 - File Created
 --------------------------------------------------------------------------
